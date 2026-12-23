@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>세션 리플레이</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/player.css" />
+    <link rel="stylesheet" href="/viewer.css" />
+    <script type="module" src="/viewer.js"></script>
+  </head>
+  <body>
+    <form id="login">
+      <h1>세션 리플레이</h1>
+      <label for="token">관리자 토큰</label>
+      <input id="token" type="password" autocomplete="current-password" required />
+      <button>열기</button>
+      <p id="login-error" role="alert"></p>
+    </form>
+
+    <div id="app" hidden>
+      <header>
+        <h1>세션 리플레이</h1>
+        <label>프로젝트 <select id="project"></select></label>
+        <label><input id="only-problems" type="checkbox" /> 문제가 있는 세션만</label>
+        <button id="refresh" type="button">새로고침</button>
+      </header>
+      <nav aria-label="세션 목록"><ul id="sessions"></ul></nav>
+      <main>
+        <p id="notice" role="status">목록에서 세션을 고르세요.</p>
+        <section id="replay" hidden>
+          <div id="player"></div>
+          <aside>
+            <h2>기록된 순간</h2>
+            <ol id="moments"></ol>
+            <dl id="facts"></dl>
+            <button id="delete" type="button">이 세션 삭제</button>
+          </aside>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

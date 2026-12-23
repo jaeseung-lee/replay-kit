@@ -1,0 +1,256 @@
+import {
+  EventType,
+  IncrementalSource,
+  type eventWithTime,
+} from "@rrweb/types";
+import {
+  createSanitizer,
+  createTextMask,
+  maskAddress,
+  maskUrl,
+  maskValue,
+} from "./privacy.ts";
+import { isOver, newSession, type Session, SessionStore } from "./session.ts";
+import { watchSignals } from "./signals.ts";
+import { Transport } from "./transport.ts";
+
+export { maskUrl } from "./privacy.ts";
+
+export interface ReplayOptions {
+  /** The replay-kit server, for example `https://replay.example.com`. */
+  endpoint: string;
+  /** The project's public key. It can only write. */
+  projectKey: string;
+  /** Which screens may be recorded. There is no default on purpose. */
+  shouldRecord: (url: URL) => boolean;
+  /** The deployed version, so an error's line can be traced to its source. */
+  release?: string;
+  /** Short facts about the visit, such as a role. Never anything personal. */
+  tags?: Record<string, string>;
+  /** The share of sessions to record, from 0 to 1. Default 1. */
+  sampleRate?: number;
+  /**
+   * A CSS selector for elements whose text is safe to show, besides
+   * `[data-replay-show]`. Everything else is recorded as stars.
+   * `[data-replay-hide]` inside such an element hides its text again.
+   */
+  showText?: string;
+  /** Attributes to keep besides the ones that shape the layout. */
+  keepAttributes?: string[];
+  /** Replaces the default, which keeps plain words of the path only. */
+  maskUrl?: (url: URL) => string;
+}
+
+export interface Replay {
+  /** Call it once the visitor has agreed. Calling it again does nothing. */
+  start(): void;
+  /** Stops recording and forgets what has not been sent yet. */
+  stop(): void;
+}
+
+const BLOCKED =
+  "img, picture, video, audio, canvas, iframe, object, embed, " +
+  "input[type=file], [data-replay-block]";
+
+// Nothing tells when the screen that follows a private one has been drawn.
+const AFTER_PRIVATE_SCREEN_MS = 1_000;
+
+const BY_A_PERSON = new Set<IncrementalSource>([
+  IncrementalSource.MouseMove,
+  IncrementalSource.MouseInteraction,
+  IncrementalSource.Scroll,
+  IncrementalSource.Input,
+  IncrementalSource.TouchMove,
+  IncrementalSource.Drag,
+]);
+
+export function createReplay(options: ReplayOptions): Replay {
+  let stopAll: (() => void) | undefined;
+  return {
+    start() {
+      // Also called while a page is rendered on a server.
+      if (typeof window === "undefined" || stopAll) return;
+      stopAll = record(options);
+    },
+    stop() {
+      stopAll?.();
+      stopAll = undefined;
+    },
+  };
+}
+
+function record(options: ReplayOptions): () => void {
+  const endpoint = new URL(options.endpoint, location.href).href.replace(/\/$/, "");
+  const mask = options.maskUrl ?? maskUrl;
+  const sampleRate = options.sampleRate ?? 1;
+  const store = new SessionStore(options.projectKey);
+  const cleanups: (() => void)[] = [];
+  const showText = `:is(${["[data-replay-show]", options.showText].filter(Boolean).join(", ")})`;
+  // A selector that does not parse fails here, not while the page is recorded.
+  document.createDocumentFragment().querySelector(showText);
+
+  let session: Session =
+    store.take(Date.now()) ?? newSession(Date.now(), sampleRate);
+  let ended = false;
+  let rrweb: typeof import("@rrweb/record").record | undefined;
+  let recording = false;
+  let stopRrweb: (() => void) | undefined;
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const end = (): void => {
+    if (ended) return;
+    ended = true;
+    pause();
+    transport.discard();
+    for (const cleanup of cleanups) cleanup();
+  };
+
+  const transport = new Transport({
+    endpoint,
+    projectKey: options.projectKey,
+    release: options.release,
+    tags: options.tags,
+    fetch: window.fetch.bind(window),
+    beacon: navigator.sendBeacon.bind(navigator),
+    onGiveUp: end,
+  });
+
+  const sanitize = createSanitizer({
+    maskUrl: mask,
+    keepAttributes: options.keepAttributes ?? [],
+    isStyle: (id) => rrweb?.mirror.getNode(id)?.nodeName.toUpperCase() === "STYLE",
+  });
+
+  const snapshotAgain = (): void => {
+    if (!recording) return;
+    transport.begin(session.id);
+    rrweb?.takeFullSnapshot();
+  };
+
+  const onEvent = (raw: eventWithTime): void => {
+    // Whatever moved the page, nothing is kept once the address is a private one.
+    if (recording) afterMove();
+    if (!recording || !session.id) return;
+    const now = Date.now();
+    const byPerson =
+      raw.type === EventType.IncrementalSnapshot && BY_A_PERSON.has(raw.data.source);
+    if (isOver(session, now)) {
+      // Nobody is there, and the page keeps changing by itself.
+      if (!byPerson) return;
+      session = newSession(now, sampleRate);
+      // It gives every node a new ID, so this event's own no longer fits.
+      return snapshotAgain();
+    }
+    if (byPerson) session.lastActiveAt = now;
+    const event = sanitize(raw);
+    if (event) transport.push(event);
+  };
+
+  const custom = (tag: string, payload: object): void => {
+    if (recording && session.id && !isOver(session, Date.now()))
+      transport.push({
+        type: EventType.Custom,
+        data: { tag, payload },
+        timestamp: Date.now(),
+      });
+  };
+
+  const mayRecord = (to: string | URL): boolean => {
+    try {
+      return options.shouldRecord(new URL(to, location.href)) === true;
+    } catch {
+      return false;
+    }
+  };
+
+  const resume = (): void => {
+    if (!rrweb || recording || ended || !mayRecord(location.href)) return;
+    recording = true;
+    transport.begin(session.id);
+    custom("page", { url: maskAddress(location.href, mask) });
+    stopRrweb = rrweb({
+      emit: onEvent,
+      maskAllInputs: true,
+      maskInputFn: maskValue,
+      maskTextSelector: "*",
+      maskTextFn: createTextMask(showText),
+      blockSelector: BLOCKED,
+      slimDOMOptions: "all",
+      sampling: { scroll: 150, input: "last" },
+      // Recording must never break the page.
+      errorHandler: () => true,
+    });
+    // Ended by one of the first events.
+    if (!recording) pause();
+  };
+
+  const pause = (): void => {
+    clearTimeout(resumeTimer);
+    recording = false;
+    stopRrweb?.();
+    stopRrweb = undefined;
+  };
+
+  // A single-page app changes the address before or as it draws the new screen.
+  const beforeMove = (to: string | URL | null | undefined): void => {
+    if (to != null && !mayRecord(to)) pause();
+  };
+  let address = location.href;
+  const afterMove = (): void => {
+    if (address === location.href) return;
+    address = location.href;
+    if (!mayRecord(address)) pause();
+    else if (recording) custom("page", { url: maskAddress(address, mask) });
+    else {
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(resume, AFTER_PRIVATE_SCREEN_MS);
+    }
+  };
+  for (const name of ["pushState", "replaceState"] as const) {
+    const original = history[name];
+    const watched: typeof original = function (this: History, state, title, url) {
+      if (!ended) beforeMove(url);
+      original.call(this, state, title, url);
+      if (!ended) afterMove();
+    };
+    history[name] = watched;
+    cleanups.push(() => {
+      if (history[name] === watched) history[name] = original;
+    });
+  }
+
+  const listen = (
+    target: EventTarget,
+    type: string,
+    listener: (event: Event) => void,
+  ): void => {
+    target.addEventListener(type, listener, true);
+    cleanups.push(() => target.removeEventListener(type, listener, true));
+  };
+  listen(window, "popstate", afterMove);
+  listen(window, "hashchange", afterMove);
+  listen(document, "visibilitychange", () => {
+    if (document.visibilityState === "hidden") transport.flush();
+  });
+  listen(window, "pagehide", () => {
+    transport.unload();
+    store.leave(session);
+  });
+  listen(window, "pageshow", (event) => {
+    if (!(event as PageTransitionEvent).persisted) return;
+    // Back from the browser's page cache, after `pagehide` let go of the session.
+    session = store.take(Date.now()) ?? newSession(Date.now(), sampleRate);
+    snapshotAgain();
+  });
+
+  if (session.id) {
+    cleanups.push(watchSignals(custom, mask, endpoint));
+    import("@rrweb/record")
+      .then((module) => {
+        rrweb = module.record;
+        resume();
+      })
+      .catch(end);
+  }
+  return end;
+}

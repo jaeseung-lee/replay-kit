@@ -1,0 +1,29 @@
+{
+  "name": "@replay-kit/server",
+  "version": "0.1.0",
+  "description": "Collects, stores and plays back sessions from @replay-kit/recorder, for many projects at once.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "replay-server": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "viewer"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "rrweb-player": "2.4.1"
+  }
+}

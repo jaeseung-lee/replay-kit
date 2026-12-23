@@ -1,0 +1,22 @@
+{
+  "name": "replay-kit",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "npm run build -w @replay-kit/recorder && npm run build -w @replay-kit/server",
+    "test": "npm run build && node --test 'packages/*/test/*.test.ts' 'test/*.test.ts'",
+    "example": "npm run build && node examples/basic/serve.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}

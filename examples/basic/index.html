@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>주문 관리 예제</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; margin: 0; color: #1c2330; background: #f4f6f9; }
+      header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 24px; background: #17345c; color: #fff; }
+      header a { color: #fff; }
+      main { max-width: 640px; margin: 24px auto; padding: 24px; background: #fff; border-radius: 8px; }
+      input, textarea { font: inherit; display: block; width: 100%; box-sizing: border-box; margin: 4px 0 16px; padding: 8px; }
+      button { font: inherit; padding: 8px 14px; margin: 0 8px 8px 0; }
+      #consent { position: fixed; inset: auto 0 0; padding: 16px 24px; background: #fff; border-top: 1px solid #ccd3de; }
+      .failed { color: #b3261e; }
+    </style>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header data-replay-show>
+      <strong>주문 관리 예제</strong>
+      <a href="/">새 주문</a>
+      <a href="/orders/1042?name=SECRET-query">주문 1042</a>
+      <a href="/private">개인정보 화면</a>
+      <span data-replay-hide>SECRET-login-name</span>
+    </header>
+    <main id="screen"></main>
+    <div id="consent" hidden>
+      <span data-replay-show>개선을 위해 화면 사용을 녹화해도 될까요? 글자와 입력값은 가립니다.</span>
+      <button id="agree">허용</button>
+      <button id="refuse">거부</button>
+    </div>
+    <button id="withdraw" hidden>녹화 허용 취소</button>
+  </body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "@replay-kit/recorder",
+  "version": "0.1.0",
+  "description": "Records a web app's sessions, with text hidden by default, and sends them to a replay-kit server.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@rrweb/record": "2.4.1",
+    "@rrweb/types": "2.4.1"
+  }
+}

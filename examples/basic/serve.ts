@@ -44,7 +44,7 @@ export async function startExample({ appPort = 0, replayPort = 0 } = {}) {
 
   const bundle = await build({
     entryPoints: [join(here, "app.js")],
-    alias: { "@replay-kit/recorder": join(here, "../../packages/recorder/src/index.ts") },
+    alias: { "@jaeseung-lee/replay-recorder": join(here, "../../packages/recorder/src/index.ts") },
     define: { REPLAY_ENDPOINT: JSON.stringify(replayUrl) },
     bundle: true,
     format: "esm",

@@ -5,11 +5,11 @@
 ## 전체 흐름
 
 ```text
-프로젝트 A ─ @replay-kit/recorder ─┐
-프로젝트 B ─ @replay-kit/recorder ─┼→ @replay-kit/server (1대) → 저장소
-프로젝트 C ─ @replay-kit/recorder ─┘          │
-                                              ├→ 재생 화면 (사람)
-                                              └→ 매일 새벽 분석 → 보고서 → 초안 PR
+프로젝트 A ─ replay-recorder ─┐
+프로젝트 B ─ replay-recorder ─┼→ replay-server (1대) → 저장소
+프로젝트 C ─ replay-recorder ─┘          │
+                                         ├→ 재생 화면 (사람)
+                                         └→ 매일 새벽 분석 → 보고서 → 초안 PR
 ```
 
 ## 단계
@@ -104,4 +104,4 @@ rrweb에는 속성을 가리는 기능이 없어 `privacy.ts`가 전송 직전�
 - 화면 녹화와 외부 AI 분석에 대한 고지와 동의, 개인정보처리방침
 - 보관 기간과 삭제 요청 처리
 - 재생 화면을 볼 사람
-- 패키지를 올릴 비공개 레지스트리와 이름. GitHub Packages를 쓰면 이름 앞부분이 조직 이름과 같아야 한다
+- 패키지 배포 시점과 각 프로젝트의 설치 권한. 이름은 GitHub Packages 규칙에 맞춰 저장소 소유자(`@jaeseung-lee`)로 시작한다

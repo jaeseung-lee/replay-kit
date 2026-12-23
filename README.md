@@ -4,8 +4,8 @@
 
 | 패키지 | 하는 일 |
 | --- | --- |
-| `@replay-kit/recorder` | 브라우저에서 화면과 오류를 기록해 보낸다 |
-| `@replay-kit/server` | 기록을 받아 저장하고, 재생 화면을 보여 준다 |
+| `@jaeseung-lee/replay-recorder` | 브라우저에서 화면과 오류를 기록해 보낸다 |
+| `@jaeseung-lee/replay-server` | 기록을 받아 저장하고, 재생 화면을 보여 준다 |
 
 글자와 입력값은 브라우저를 떠나기 전에 가려진다. 무엇이 남고 무엇이 남지 않는지는 [설계 문서](docs/design.md#가림-규칙)에 있다.
 
@@ -26,7 +26,7 @@ npm run example
 ## 웹 앱에 붙이기
 
 ```ts
-import { createReplay } from "@replay-kit/recorder";
+import { createReplay } from "@jaeseung-lee/replay-recorder";
 
 const replay = createReplay({
   endpoint: "https://replay.example.com",

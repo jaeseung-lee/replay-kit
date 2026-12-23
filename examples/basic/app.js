@@ -1,4 +1,4 @@
-import { createReplay } from "@replay-kit/recorder";
+import { createReplay } from "@jaeseung-lee/replay-recorder";
 
 // Every made-up value that must not reach the server contains "SECRET".
 

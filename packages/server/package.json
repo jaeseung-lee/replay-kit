@@ -1,7 +1,16 @@
 {
-  "name": "@replay-kit/server",
+  "name": "@jaeseung-lee/replay-server",
   "version": "0.1.0",
-  "description": "Collects, stores and plays back sessions from @replay-kit/recorder, for many projects at once.",
+  "description": "Collects, stores and plays back sessions from @jaeseung-lee/replay-recorder, for many projects at once.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaeseung-lee/replay-kit.git",
+    "directory": "packages/server"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"

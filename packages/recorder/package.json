@@ -1,7 +1,16 @@
 {
-  "name": "@replay-kit/recorder",
+  "name": "@jaeseung-lee/replay-recorder",
   "version": "0.1.0",
   "description": "Records a web app's sessions, with text hidden by default, and sends them to a replay-kit server.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaeseung-lee/replay-kit.git",
+    "directory": "packages/recorder"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
   "type": "module",
   "sideEffects": false,
   "exports": {

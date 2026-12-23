@@ -236,12 +236,6 @@ test("stored files are for this user only", async () => {
   assert.equal((await stat(join(name, ".."))).mode & 0o777, 0o700);
 });
 
-test("a storage key cannot leave the folder", async () => {
-  const store = new FileStore(join(tmpdir(), "replay-kit-test-never-made"));
-  for (const key of ["../x", "a/../../x", "/etc/x", "a//b", ".hidden", "a/.b", ""])
-    await assert.rejects(store.put(key, Buffer.from("x")), /unsafe/, key);
-});
-
 test("the viewer is served under a strict policy", async () => {
   const { url } = await start();
   for (const path of ["/", "/viewer.js", "/viewer.css", "/player.js", "/player.css"]) {

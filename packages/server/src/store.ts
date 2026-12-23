@@ -20,6 +20,10 @@ export interface ReplayStore {
 
 const SAFE_KEY = /^(?:[a-z0-9][a-z0-9._-]*\/)*[a-z0-9][a-z0-9._-]*$/;
 
+export function checkKey(key: string): void {
+  if (!SAFE_KEY.test(key)) throw new Error("unsafe storage key");
+}
+
 /** Keeps every object as a file that only this user can read. */
 export class FileStore implements ReplayStore {
   readonly #root: string;
@@ -67,7 +71,7 @@ export class FileStore implements ReplayStore {
   }
 
   #path(key: string): string {
-    if (!SAFE_KEY.test(key)) throw new Error("unsafe storage key");
+    checkKey(key);
     return join(this.#root, key);
   }
 }

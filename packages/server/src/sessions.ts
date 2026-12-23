@@ -4,6 +4,8 @@ import { type Chunk, dayOf, type ReplayEvent } from "./chunk.ts";
 import type { ReplayStore, StoredObject } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
+// A bucket takes tens of milliseconds to answer, but answers many at once.
+const AT_ONCE = 32;
 
 export interface StoredChunk extends Chunk {
   page: string;
@@ -51,13 +53,13 @@ export class Sessions {
 
   /** Newest first. */
   async list(project: string): Promise<SessionSummary[]> {
-    const summaries: SessionSummary[] = [];
-    for (const { key } of await this.#store.list(`sessions/${project}/`)) {
-      if (!key.endsWith(".summary.json")) continue;
-      const body = await this.#store.get(key);
-      if (body) summaries.push(JSON.parse(body.toString("utf8")));
-    }
-    return summaries.sort((a, b) => b.startedAt - a.startedAt);
+    const filed = await this.#store.list(`sessions/${project}/`);
+    const bodies = await this.#getAll(
+      filed.filter(({ key }) => key.endsWith(".summary.json")),
+    );
+    return bodies
+      .map((body): SessionSummary => JSON.parse(body.toString("utf8")))
+      .sort((a, b) => b.startedAt - a.startedAt);
   }
 
   async events(project: string, session: string): Promise<ReplayEvent[] | null> {
@@ -66,8 +68,7 @@ export class Sessions {
   }
 
   async delete(project: string, session: string): Promise<void> {
-    const waiting = await this.#store.list(`inbox/${project}/${session}/`);
-    for (const { key } of waiting) await this.#store.delete(key);
+    await this.#deleteAll(await this.#store.list(`inbox/${project}/${session}/`));
     await this.#store.delete(sessionKey(project, session));
     await this.#store.delete(summaryKey(project, session));
   }
@@ -100,10 +101,7 @@ export class Sessions {
     const add = (chunk: StoredChunk) => chunks.set(`${chunk.page}-${chunk.seq}`, chunk);
     const filed = await this.#store.get(sessionKey(project, session));
     if (filed) unpack<StoredChunk[]>(filed).forEach(add);
-    for (const { key } of objects) {
-      const body = await this.#store.get(key);
-      if (body) add(unpack<StoredChunk>(body));
-    }
+    for (const body of await this.#getAll(objects)) add(unpack<StoredChunk>(body));
     const all = inOrder([...chunks.values()]);
     await this.#store.put(sessionKey(project, session), pack(all));
     await this.#store.put(
@@ -111,8 +109,28 @@ export class Sessions {
       Buffer.from(JSON.stringify(summarize(project, session, all))),
     );
     // Last, so a crash before this only means filing the same chunks again.
-    for (const { key } of objects) await this.#store.delete(key);
+    await this.#deleteAll(objects);
   }
+
+  /** Leaves out what was deleted since it was listed. */
+  async #getAll(objects: StoredObject[]): Promise<Buffer[]> {
+    const bodies = await inBatches(objects, ({ key }) => this.#store.get(key));
+    return bodies.filter((body) => body !== null);
+  }
+
+  async #deleteAll(objects: StoredObject[]): Promise<void> {
+    await inBatches(objects, ({ key }) => this.#store.delete(key));
+  }
+}
+
+async function inBatches<T, R>(
+  items: T[],
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let from = 0; from < items.length; from += AT_ONCE)
+    results.push(...(await Promise.all(items.slice(from, from + AT_ONCE).map(work))));
+  return results;
 }
 
 const sessionKey = (project: string, session: string) =>

@@ -90,7 +90,28 @@ REPLAY_ADMIN_TOKEN="24자 이상의 비밀값" npx replay-server replay.config.j
 - 기본으로 이 컴퓨터에서만 접속된다. 공개할 때는 HTTPS를 처리하는 프록시 뒤에 둔다.
 - 세션은 마지막 기록에서 35분이 지나면 목록에 나타난다(`completeAfterMinutes`).
 
-저장소를 바꾸려면 `ReplayStore`(`put`, `get`, `list`, `delete`)를 구현해 `createReplayServer`에 넘긴다.
+### Google Cloud Storage에 저장
+
+설정 파일의 `dataDir`을 지우고 `"bucket": "버킷 이름"`을 넣는다.
+
+버킷은 서버와 같은 지역에, 녹화만 담는 용도로 새로 만든다.
+
+```bash
+gcloud storage buckets create gs://버킷 --location=지역 --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0
+```
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://버킷 --member=serviceAccount:서버의_서비스_계정 --role=roles/storage.objectUser
+```
+
+- 새 버킷은 그 Google Cloud 프로젝트의 뷰어와 편집자에게도 녹화를 읽을 권한을 준다. 실제 녹화를 담기 전에 버킷의 권한 화면에서 `프로젝트 뷰어`와 `프로젝트 편집자`를 지운다.
+- `--soft-delete-duration=0`을 빠뜨리면 지운 녹화가 7일 동안 복구 가능한 상태로 남는다.
+- 서버가 `retentionDays`에 맞춰 지운다. 서버가 오래 꺼져 있어도 지워지게 하려면 가장 긴 `retentionDays`보다 2일 이상 긴 `age`로 버킷의 수명 주기 삭제 규칙을 더한다.
+- Google Cloud에서는 서버가 도는 서비스 계정으로 로그인한다. 다른 곳에서는 [애플리케이션 기본 사용자 인증 정보](https://cloud.google.com/docs/authentication/application-default-credentials)를 쓴다.
+
+### 다른 저장소
+
+`ReplayStore`(`put`, `get`, `list`, `delete`)를 구현해 `createReplayServer`에 넘긴다.
 
 ## 관리자 API
 
@@ -110,3 +131,9 @@ npm test
 ```
 
 설치된 Chrome으로 예제를 조작해, 비밀값이 서버에 하나도 도착하지 않는지까지 확인한다. rrweb 버전을 올릴 때 반드시 돌린다.
+
+저장소 시험은 가짜 버킷을 쓴다. 실제 버킷으로도 돌리려면 시험용 버킷을 정한다. 시험이 만든 파일은 시험이 지운다.
+
+```bash
+REPLAY_TEST_BUCKET=시험용_버킷 npm test
+```

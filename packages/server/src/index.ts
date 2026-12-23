@@ -13,6 +13,7 @@ import { allowsOrigin, checkConfig, type Project, type ReplayConfig } from "./co
 import { Sessions } from "./sessions.ts";
 import type { ReplayStore } from "./store.ts";
 
+export { type BucketOptions, BucketStore } from "./bucket.ts";
 export type { ReplayEvent } from "./chunk.ts";
 export { checkConfig, type Project, type ReplayConfig } from "./config.ts";
 export { Sessions, type SessionSummary } from "./sessions.ts";

@@ -33,6 +33,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
+    "google-auth-library": "^11.4.1",
     "rrweb-player": "2.4.1"
   }
 }

@@ -1,6 +1,6 @@
 # Cloud Run에 배포
 
-수집 서버를 Google Cloud Run에 올리는 순서다. 아직 이 순서로 실제 배포한 적은 없다.
+수집 서버를 Google Cloud Run에 올리는 순서다. 2026년 12월 24일에 이 순서로 배포해, 예제 앱의 녹화가 버킷에 도착하고 예약대로 정리되는 것까지 확인했다.
 
 ## 구성
 
@@ -62,11 +62,17 @@ for SECRET in replay-admin-token replay-config; do
 done
 ```
 
-버킷의 권한 화면에서 `프로젝트 뷰어`와 `프로젝트 편집자`를 지운다.
+프로젝트의 뷰어와 편집자가 녹화를 읽지 못하게 한다.
+
+```bash
+for GRANT in projectViewer/legacyBucketReader projectViewer/legacyObjectReader projectEditor/legacyBucketOwner projectEditor/legacyObjectOwner; do
+  gcloud storage buckets remove-iam-policy-binding gs://$BUCKET --member=${GRANT%/*}:$PROJECT --role=roles/storage.${GRANT#*/}
+done
+```
 
 ### 3. 접속 기록 끄기
 
-Cloud Run은 요청마다 IP 주소와 세션 ID가 든 주소를 함께 남긴다. 누구의 세션인지 알 수 있게 되므로, 서버를 열기 전에 끈다. 서버가 스스로 남기는 오류는 계속 보인다.
+Cloud Run은 요청마다 IP 주소와 세션 ID가 든 주소를 함께 남긴다. 누구의 세션인지 알 수 있게 되므로, 서버를 열기 전에 끈다. 서버가 스스로 남기는 오류는 계속 보인다. 적용에 몇 분 걸리므로, 실제 사용자를 연결하기 전에 새 접속이 기록되지 않는지 확인한다.
 
 ```bash
 gcloud logging sinks update _Default --add-exclusion=name=replay-server-requests,filter='resource.type="cloud_run_revision" AND resource.labels.service_name="replay-server" AND log_id("run.googleapis.com/requests")'
@@ -117,7 +123,7 @@ gcloud run services update replay-server --region=$REGION --update-secrets=/conf
 | 100 | 약 $3 |
 | 1,000 | 약 $24 |
 
-한 세션은 5분, 5초마다 한 번 전송(요청당 0.2초), 저장 1MB에 30일 보관으로 계산했다. 비용의 대부분은 요청을 처리하는 시간과 버킷에 쓰는 횟수다. 실제 사용자의 값으로 다시 계산해야 한다.
+한 세션은 5분, 5초마다 한 번 전송(요청당 0.2초), 저장 1MB에 30일 보관으로 계산했다. 비용의 대부분은 요청을 처리하는 시간과 버킷에 쓰는 횟수다. 배포한 서버에서 예제 앱의 전송은 0.1초가 걸리지 않았다. 실제 사용자의 값으로 다시 계산해야 한다.
 
 서버가 1대라 처리 시간 요금은 한 달 내내 바빠도 $76쯤에서 멈춘다. 요청 수(100만 건에 $0.40) 요금에는 상한이 없으므로 결제 화면에서 예산 알림을 켠다.
 

@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { BadRequest, isCurrent, PAGE_ID, readChunk, SESSION_ID } from "./chunk.ts";
 import { allowsOrigin, checkConfig, type Project, type ReplayConfig } from "./config.ts";
-import { Sessions } from "./sessions.ts";
+import { HEAVIEST_SESSION, Sessions } from "./sessions.ts";
 import type { ReplayStore } from "./store.ts";
 
 export { type BucketOptions, BucketStore } from "./bucket.ts";
@@ -20,11 +20,11 @@ export { Sessions, type SessionSummary } from "./sessions.ts";
 export { FileStore, type ReplayStore, type StoredObject } from "./store.ts";
 
 const MOST_BYTES_PER_REQUEST = 8 * 1024 * 1024;
-const MOST_BYTES_PER_SESSION = 100 * 1024 * 1024;
 const MOST_BYTES_PER_DAY = 2 * 1024 * 1024 * 1024;
 const MOST_CHUNKS_PER_PAGE = 100_000;
 // What even the smallest file takes on disk.
 const LEAST_BYTES_PER_CHUNK = 4096;
+const UPKEEP_AT_MOST_EVERY_MS = 60_000;
 
 export interface ReplayServerOptions {
   config: ReplayConfig;
@@ -36,7 +36,10 @@ export interface ReplayServerOptions {
 export interface ReplayServer {
   /** A plain Node server, not listening yet. */
   http: Server;
-  /** Files quiet sessions and deletes expired ones. Run it every few minutes. */
+  /**
+   * Files quiet sessions and deletes expired ones. Run it every few minutes, or
+   * have something send `POST /v1/upkeep`.
+   */
   maintain(now?: number): Promise<void>;
 }
 
@@ -89,11 +92,11 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
       response.setHeader("connection", "close");
       return reply(response, 413, "too large");
     }
-    const chunk = readChunk(body, Date.now());
+    const { chunk, weight } = readChunk(body, Date.now());
     const bytes = Math.max(body.length, LEAST_BYTES_PER_CHUNK);
     if (
       count(project.id, bytes) > (project.maxBytesPerDay ?? MOST_BYTES_PER_DAY) ||
-      count(`${project.id}/${session}`, bytes) > MOST_BYTES_PER_SESSION
+      count(`${project.id}/${session}`, weight) > HEAVIEST_SESSION
     )
       // Not 429: the recorder would keep the data and try again all day.
       return reply(response, 403, "over the limit");
@@ -132,14 +135,38 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
     json(response, events);
   }
 
+  let maintaining: Promise<void> | undefined;
+  function maintain(now = Date.now()): Promise<void> {
+    maintaining ??= (async () => {
+      const quietFor = (config.completeAfterMinutes ?? 35) * 60_000;
+      for (const project of projects.values()) {
+        await sessions.complete(project.id, now - quietFor);
+        await sessions.deleteExpired(project, now);
+      }
+    })().finally(() => (maintaining = undefined));
+    return maintaining;
+  }
+
+  // Needs no token: it tells nothing, and asking often does nothing more.
+  let asked: { at: number; done: Promise<void> } | undefined;
+  function maintainWhenAsked(): Promise<void> {
+    if (!asked || Date.now() - asked.at > UPKEEP_AT_MOST_EVERY_MS)
+      asked = { at: Date.now(), done: maintain() };
+    return asked.done;
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? "/", "http://replay.invalid");
     response.setHeader("x-content-type-options", "nosniff");
     if (request.method === "POST" && url.pathname.startsWith("/v1/chunks/"))
       return collect(request, response, url);
+    if (request.method === "POST" && url.pathname === "/v1/upkeep") {
+      await maintainWhenAsked();
+      return reply(response, 204);
+    }
     if (request.method !== "GET" && request.method !== "DELETE")
       return reply(response, 405, "method not allowed");
-    if (url.pathname === "/healthz") return reply(response, 200, "ok");
+    if (url.pathname === "/health") return reply(response, 200, "ok");
     if (/^\/v1\/projects(\/|$)/.test(url.pathname)) return read(request, response, url);
     const file = request.method === "GET" && viewer.get(url.pathname);
     if (!file) return reply(response, 404, "not found");
@@ -156,20 +183,7 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
     });
   });
 
-  let maintaining: Promise<void> | undefined;
-  return {
-    http,
-    maintain(now = Date.now()) {
-      maintaining ??= (async () => {
-        const quietFor = (config.completeAfterMinutes ?? 35) * 60_000;
-        for (const project of projects.values()) {
-          await sessions.complete(project.id, now - quietFor);
-          await sessions.deleteExpired(project, now);
-        }
-      })().finally(() => (maintaining = undefined));
-      return maintaining;
-    },
-  };
+  return { http, maintain };
 }
 
 // A recording is anyone's input. It runs no script (rrweb's sandbox, and no

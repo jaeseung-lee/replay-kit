@@ -1,11 +1,13 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Project } from "./config.ts";
-import { type Chunk, dayOf, type ReplayEvent } from "./chunk.ts";
+import { type Chunk, dayOf, type ReplayEvent, weightOf } from "./chunk.ts";
 import type { ReplayStore, StoredObject } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 // A bucket takes tens of milliseconds to answer, but answers many at once.
 const AT_ONCE = 32;
+/** The most one session may weigh. It is held in memory to file and to show it. */
+export const HEAVIEST_SESSION = 256 * 1024 * 1024;
 
 export interface StoredChunk extends Chunk {
   page: string;
@@ -64,7 +66,7 @@ export class Sessions {
 
   async events(project: string, session: string): Promise<ReplayEvent[] | null> {
     const body = await this.#store.get(sessionKey(project, session));
-    return body && inOrder(unpack<StoredChunk[]>(body)).flatMap((chunk) => chunk.events);
+    return body && inOrder(parse<StoredChunk[]>(gunzipSync(body))).flatMap((chunk) => chunk.events);
   }
 
   async delete(project: string, session: string): Promise<void> {
@@ -99,15 +101,31 @@ export class Sessions {
   async #file(project: string, session: string, objects: StoredObject[]): Promise<void> {
     const chunks = new Map<string, StoredChunk>();
     const add = (chunk: StoredChunk) => chunks.set(`${chunk.page}-${chunk.seq}`, chunk);
+    let room = HEAVIEST_SESSION;
     const filed = await this.#store.get(sessionKey(project, session));
-    if (filed) unpack<StoredChunk[]>(filed).forEach(add);
-    for (const body of await this.#getAll(objects)) add(unpack<StoredChunk>(body));
-    const all = inOrder([...chunks.values()]);
-    await this.#store.put(sessionKey(project, session), pack(all));
-    await this.#store.put(
-      summaryKey(project, session),
-      Buffer.from(JSON.stringify(summarize(project, session, all))),
-    );
+    if (filed) {
+      const json = gunzipSync(filed);
+      room -= weightOf(json);
+      parse<StoredChunk[]>(json).forEach(add);
+    }
+    // The server turns a session away once it is too heavy, but it starts
+    // counting anew when it restarts. What came first is kept.
+    const waiting = objects.toSorted((a, b) => a.updatedAt - b.updatedAt);
+    for (let from = 0; from < waiting.length && room > 0; from += AT_ONCE)
+      for (const body of await this.#getAll(waiting.slice(from, from + AT_ONCE))) {
+        const json = gunzipSync(body);
+        room -= weightOf(json);
+        if (room <= 0) break;
+        add(parse(json));
+      }
+    if (chunks.size) {
+      const all = inOrder([...chunks.values()]);
+      await this.#store.put(sessionKey(project, session), pack(all));
+      await this.#store.put(
+        summaryKey(project, session),
+        Buffer.from(JSON.stringify(summarize(project, session, all))),
+      );
+    }
     // Last, so a crash before this only means filing the same chunks again.
     await this.#deleteAll(objects);
   }
@@ -139,7 +157,7 @@ const summaryKey = (project: string, session: string) =>
   `sessions/${project}/${session}.summary.json`;
 
 const pack = (value: unknown): Buffer => gzipSync(JSON.stringify(value));
-const unpack = <T>(body: Buffer): T => JSON.parse(gunzipSync(body).toString("utf8"));
+const parse = <T>(json: Buffer): T => JSON.parse(json.toString("utf8"));
 
 /** Pages by when they began, and each page's chunks by number. */
 function inOrder(chunks: StoredChunk[]): StoredChunk[] {

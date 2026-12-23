@@ -89,6 +89,7 @@ REPLAY_ADMIN_TOKEN="24자 이상의 비밀값" npx replay-server replay.config.j
 - `REPLAY_ADMIN_TOKEN`은 모든 프로젝트의 녹화를 읽고 지울 수 있다. 웹 앱이나 저장소에 넣지 않는다.
 - 기본으로 이 컴퓨터에서만 접속된다. 공개할 때는 HTTPS를 처리하는 프록시 뒤에 둔다.
 - 세션은 마지막 기록에서 35분이 지나면 목록에 나타난다(`completeAfterMinutes`).
+- 5분마다 세션을 정리한다(`upkeepEveryMinutes`). 요청이 없을 때 서버를 멈추는 곳에서는 `0`으로 두고 밖에서 `POST /v1/upkeep`을 부른다. [Cloud Run에 배포](docs/deploy-cloud-run.md)가 그렇게 한다.
 
 ### Google Cloud Storage에 저장
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { Transport } from "../../recorder/src/transport.ts";
 import { allowsOrigin, checkConfig, type Project } from "../src/config.ts";
-import { createReplayServer, FileStore } from "../src/index.ts";
+import { createReplayServer, FileStore, Sessions } from "../src/index.ts";
 
 const ORIGIN = "https://app.example.com";
 const TOKEN = "test-token-that-is-long-enough";
@@ -175,6 +175,7 @@ test("addresses and bodies that are not a recorder's are refused", async () => {
     "not JSON": { body: "hello" },
     "broken gzip": { body: new Uint8Array([0x1f, 0x8b, 1, 2]) },
     "a gzip bomb": { body: gzipSync(Buffer.alloc(40 * 1024 * 1024)) },
+    "few bytes that fill the memory": { events: [event(3, Array(700_000).fill({}))] },
     "another version": { body: '{"v":2,"events":[{}]}' },
     null: { body: "null" },
     "no events": { events: [] },
@@ -196,6 +197,48 @@ test("a flood is cut off", async () => {
   assert.equal((await send({ seq: 2 })).status, 403);
   const large = await send({ body: Buffer.alloc(9 * 1024 * 1024) }).catch(() => null);
   assert.ok(!large || large.status === 413);
+});
+
+test("a session too heavy to hold in memory ends early", async () => {
+  const { send, settle, read, dir } = await start();
+  const session = sessionId();
+  const at = Date.now();
+  const heavy = (seq: number) => [event(3, Array(400_000).fill({}), at + seq)];
+  const statuses: number[] = [];
+  for (let seq = 0; seq < 7; seq += 1)
+    statuses.push((await send({ session, seq, events: heavy(seq) })).status);
+  assert.deepEqual(statuses, [204, 204, 204, 204, 204, 204, 403]);
+
+  // A server that restarted has lost count and takes more.
+  await new Sessions(new FileStore(dir)).addChunk("demo", session, {
+    release: "",
+    tags: {},
+    events: heavy(7),
+    page: PAGE,
+    seq: 7,
+    userAgent: "",
+  });
+  await settle();
+  const events = await (await read(`/demo/sessions/${session}`)).json();
+  const kept = events.map((item: { timestamp: number }) => item.timestamp - at);
+  assert.deepEqual(kept, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(await readdir(join(dir, "inbox/demo", session)), []);
+});
+
+test("anyone may ask for upkeep, but not more than once a minute", async (t) => {
+  const { send, read, url, dir } = await start();
+  const askAfter = async (session: string) => {
+    await send({ session });
+    const anHourAgo = new Date(Date.now() - 60 * 60_000);
+    const chunk = join(dir, "inbox/demo", session, `${PAGE}-0.json.gz`);
+    await utimes(chunk, anHourAgo, anHourAgo);
+    assert.equal((await fetch(`${url}/v1/upkeep`, { method: "POST" })).status, 204);
+    return (await (await read("/demo/sessions")).json()).length;
+  };
+  assert.equal(await askAfter(sessionId(Date.now(), "c")), 1);
+  assert.equal(await askAfter(sessionId(Date.now(), "d")), 1);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
+  assert.equal(await askAfter(sessionId(Date.now(), "e")), 3);
 });
 
 test("reading needs the admin token, and one project never shows another's", async () => {

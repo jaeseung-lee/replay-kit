@@ -4,6 +4,7 @@ export const SESSION_ID = /^\d{8}-[0-9a-f]{24}$/;
 export const PAGE_ID = /^[0-9a-f]{24}$/;
 
 const MOST_BYTES_UNPACKED = 32 * 1024 * 1024;
+const HEAVIEST_CHUNK = 64 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60_000;
 
 export interface ReplayEvent {
@@ -21,16 +22,32 @@ export interface Chunk {
 
 export class BadRequest extends Error {}
 
-export function readChunk(body: Buffer, now: number): Chunk {
+/**
+ * About how many bytes of memory it takes to parse the JSON and write it again.
+ * Its length alone says little: thirty kilobytes of gzip can hold ten million
+ * empty objects.
+ */
+export function weightOf(json: Buffer): number {
+  let values = 0;
+  for (const byte of json)
+    // , [ {
+    if (byte === 0x2c || byte === 0x5b || byte === 0x7b) values += 1;
+  return json.length * 4 + values * 48;
+}
+
+export function readChunk(body: Buffer, now: number): { chunk: Chunk; weight: number } {
   let value: Record<string, unknown>;
+  let weight: number;
   try {
     const json =
       body[0] === 0x1f && body[1] === 0x8b
         ? gunzipSync(body, { maxOutputLength: MOST_BYTES_UNPACKED })
         : body;
+    weight = weightOf(json);
+    if (weight > HEAVIEST_CHUNK) throw new BadRequest("too heavy");
     value = JSON.parse(json.toString("utf8"));
-  } catch {
-    throw new BadRequest("unreadable body");
+  } catch (error) {
+    throw error instanceof BadRequest ? error : new BadRequest("unreadable body");
   }
   if (value?.v !== 1) throw new BadRequest("unknown version");
   const { events, release = "", tags = {} } = value;
@@ -48,7 +65,7 @@ export function readChunk(body: Buffer, now: number): Chunk {
       typeof event.data !== "object"
     )
       throw new BadRequest("bad event");
-  return { release, tags, events };
+  return { chunk: { release, tags, events }, weight };
 }
 
 function isTags(value: unknown): value is Record<string, string> {

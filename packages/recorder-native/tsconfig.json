@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "types": [],
+    // What it shares with the web recorder is built into this package.
+    "rootDir": "..",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createSanitizer,
   maskAddress,
   maskText,
   maskUrl,
+  maskWebAddress,
   scrubMessage,
   stackFrames,
-} from "../src/privacy.ts";
+} from "../src/masking.ts";
+import { createSanitizer } from "../src/privacy.ts";
 
 const sanitize = createSanitizer({
   maskUrl,
@@ -21,6 +22,19 @@ const mutation = (change: object) =>
     type: 3,
     data: { source: 0, adds: [], removes: [], texts: [], attributes: [], ...change },
   } as never) as any;
+
+test("a font that cannot load leaves its place only, the other rules stay", () => {
+  const css =
+    "@font-face{font-family:A;src:url(/a.woff2)format('woff2');unicode-range:U+3042}" +
+    "@font-face { src: local('B') }@font-face{font-family:C;src:url(data:font/x)}a{color:red}";
+  const { adds } = mutation({
+    adds: [{ parentId: 9, nextId: null, node: { id: 2, type: 3, textContent: css } }],
+  }).data;
+  assert.equal(
+    adds[0].node.textContent,
+    "@font-face{}@font-face{}@font-face{font-family:C;src:url(data:font/x)}a{color:red}",
+  );
+});
 
 test("text keeps its shape only", () => {
   assert.equal(maskText("Hana 花子 1!"), "**** ＊＊ **");
@@ -37,6 +51,16 @@ test("addresses keep plain words of the path only", () => {
   };
   for (const [address, expected] of Object.entries(cases))
     assert.equal(maskAddress(address, maskUrl), expected);
+});
+
+test("addresses are hidden alike without the browser's URL", () => {
+  for (const address of [
+    "https://a.example/ja-JP/orders/1042?name=x#y",
+    "https://hana:pw@a.example:8080/v1/invite/AB12",
+    "https://a.example?email=hana@example.com",
+  ])
+    assert.equal(maskWebAddress(address), maskUrl(new URL(address)));
+  assert.equal(maskWebAddress("file:///Users/hana/x"), "");
 });
 
 test("error messages lose what people typed and keep what the code says", () => {

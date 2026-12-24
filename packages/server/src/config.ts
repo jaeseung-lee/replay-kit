@@ -5,6 +5,8 @@ export interface Project {
   key: string;
   /** The web app's addresses, such as `https://example.com` or `https://*.example.com`. */
   origins: string[];
+  /** Whether it is a native app, which names no origin. `origins` may then be empty. */
+  nativeApp?: boolean;
   /** Sessions older than this are deleted. */
   retentionDays: number;
   /** Compressed bytes accepted per day. Default 2 GB. */
@@ -38,10 +40,12 @@ export function checkConfig(value: unknown): ReplayConfig {
       fail(`${where}: key must be at least 16 characters`);
     if (
       !Array.isArray(project.origins) ||
-      !project.origins.length ||
+      (!project.origins.length && !project.nativeApp) ||
       !project.origins.every((origin) => ORIGIN.test(origin))
     )
       fail(`${where}: origins must look like https://example.com, with no path`);
+    if (project.nativeApp !== undefined && typeof project.nativeApp !== "boolean")
+      fail(`${where}: nativeApp must be true or false`);
     if (!Number.isInteger(project.retentionDays) || project.retentionDays < 1)
       fail(`${where}: retentionDays must be a whole number of days`);
     if (!isLimit(project.maxBytesPerDay))
@@ -70,7 +74,8 @@ function isTimeZone(name: unknown): boolean {
 }
 
 /** `https://*.example.com` stands for one or more labels before the domain. */
-export function allowsOrigin(project: Project, origin: string): boolean {
+export function allowsOrigin(project: Project, origin: string | undefined): boolean {
+  if (origin === undefined) return project.nativeApp === true;
   return project.origins.some((allowed) => {
     const [scheme, host] = allowed.split("://*.");
     if (host === undefined) return allowed === origin;

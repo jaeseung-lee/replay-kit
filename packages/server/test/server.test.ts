@@ -365,6 +365,23 @@ test("the recorder's own transport is understood", async () => {
   assert.equal(stored.data.href, "花子");
 });
 
+test("only an app's project takes what names no origin", async () => {
+  const app = project({ id: "app", key: "app-public-key-00001", origins: [], nativeApp: true });
+  const { url } = await start(project(), app);
+  const send = (key: string, headers = {}) =>
+    fetch(`${url}/v1/chunks/${sessionId()}/${PAGE}/0?key=${key}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ v: 1, events: [event(4)] }),
+    });
+  const accepted = await send(app.key);
+  assert.equal(accepted.status, 204);
+  assert.equal(accepted.headers.get("access-control-allow-origin"), null);
+  assert.equal((await send(project().key)).status, 403);
+  // A page that found the app's key in the store is still a page.
+  assert.equal((await send(app.key, { origin: "https://evil.example" })).status, 403);
+});
+
 test("a wildcard origin stands for subdomains only", () => {
   const wild = project({ origins: ["https://*.example.com"] });
   const cases = {
@@ -386,6 +403,7 @@ test("a wrong config says what is wrong", () => {
     [{ key: "short" }, /key must be/],
     [{ origins: ["https://a.example/path"] }, /origins must/],
     [{ origins: [] }, /origins must/],
+    [{ nativeApp: "yes" as never }, /nativeApp must/],
     [{ retentionDays: 0 }, /retentionDays/],
     [{ maxBytesPerDay: -1 }, /maxBytesPerDay/],
   ];

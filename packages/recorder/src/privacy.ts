@@ -1,5 +1,6 @@
 import { EventType, IncrementalSource, NodeType } from "@rrweb/types";
 import type { eventWithTime, serializedNodeWithId } from "@rrweb/types";
+import { maskAddress, maskText, maskValue } from "./masking.ts";
 
 /**
  * What may leave the browser. rrweb hides text and inputs but not attributes,
@@ -11,14 +12,6 @@ import type { eventWithTime, serializedNodeWithId } from "@rrweb/types";
 // Text starts with this only when `createTextMask` chose to show it. It is a
 // Unicode noncharacter, so no page contains it. The sanitizer removes it.
 const SHOWN = "\uFDD0";
-
-const HIDDEN_VALUE = "***";
-
-/** Keeps the shape of the text. Wide letters get a wide star, so lines wrap alike. */
-export const maskText = (text: string): string =>
-  text.replace(/\S/g, (letter) => (letter >= "\u1100" ? "＊" : "*"));
-
-export const maskValue = (value: string): string => (value ? HIDDEN_VALUE : "");
 
 /** rrweb's `maskTextFn`: hides all text except inside `showText` elements. */
 export function createTextMask(showText: string) {
@@ -33,80 +26,6 @@ export function createTextMask(showText: string) {
   };
 }
 
-const PLAIN_PART = /^(?:[a-z][a-z_.-]{0,29}|v\d{1,2})$/i;
-
-/** `/users/42?tab=a#b` → `/users/:id`. Only plain words stay. */
-export const maskPath = (path: string): string =>
-  path
-    .replace(/[?#][^]*$/, "")
-    .split("/")
-    .map((part) => (!part || PLAIN_PART.test(part) ? part : ":id"))
-    .join("/");
-
-export const maskUrl = (url: URL): string => url.origin + maskPath(url.pathname);
-
-/** The project's own `maskUrl`, for an address that may not even parse. */
-export function maskAddress(
-  address: string,
-  mask: (url: URL) => string,
-  base?: string,
-): string {
-  try {
-    const url = new URL(address, base);
-    return /^https?:$/.test(url.protocol) ? mask(url) : url.protocol;
-  } catch {
-    return "";
-  }
-}
-
-/**
- * An error's words may quote what a person typed or a server answered. English
- * prose and identifiers stay; the code location travels separately.
- */
-export function scrubMessage(text: string): string {
-  return text
-    .slice(0, 2000)
-    .replace(/https?:\/\/[^\s"'`<>)]+/g, (url) => maskAddress(url, maskUrl))
-    .replace(/(?<=^|[\s("'`])\/[^\s"'`<>)]+/g, maskPath)
-    .replace(/(?<!\w)(["'`])(.*?)\1(?!\w)/gs, (quoted, quote, inner) =>
-      /^[\w$.-]{0,40}$/.test(inner) ? quoted : `${quote}...${quote}`,
-    )
-    .replace(/[^\s@"'`<>=,;:()]+(?:@|%40)[^\s@"'`<>=,;:()]+/g, "[email]")
-    .replace(/\+?\d[\d\s().-]{3,}\d/g, "[number]")
-    .replace(/[^\x20-\x7e\s]+/g, "*")
-    .slice(0, 500);
-}
-
-export interface Frame {
-  fn: string;
-  file: string;
-  line: number;
-  column: number;
-}
-
-/** Where the code was, without the message a stack repeats. */
-export function stackFrames(stack: unknown): Frame[] {
-  if (typeof stack !== "string") return [];
-  const frames: Frame[] = [];
-  for (const line of stack.split("\n")) {
-    const place = /(https?:\/\/[^\s()]+?):(\d+):(\d+)\)?$/.exec(line.trim());
-    if (!place) continue;
-    const fn = /^\s*(?:at (?:async )?([\w$.<>]+) \(|([\w$.<>]*)@)/.exec(line);
-    const url = new URL(place[1]!);
-    frames.push({
-      fn: fn?.[1] ?? fn?.[2] ?? "",
-      // A build file's hash is needed to find its source map.
-      file: /\.[cm]?[jt]sx?$/.test(url.pathname)
-        ? url.origin + url.pathname
-        : maskUrl(url),
-      line: Number(place[2]),
-      column: Number(place[3]),
-    });
-    if (frames.length === 20) break;
-  }
-  return frames;
-}
-
 // What the layout is drawn from. Names, links, titles, labels and values are
 // not on it.
 const KEPT_ATTRIBUTES = (
@@ -118,12 +37,15 @@ const KEPT_ATTRIBUTES = (
   "data-disabled rr_width rr_height rr_scrollLeft rr_scrollTop rr_open_mode"
 ).split(" ");
 
-/** The player loads nothing from outside, so an address in CSS is only a leak. */
+/**
+ * The player loads nothing from outside, so an address in CSS is only a leak,
+ * and a font without its file only weight: a Japanese one is hundreds of rules,
+ * nine tenths of a snapshot. An emptied rule keeps the others' places.
+ */
 const stripCssUrls = (css: string): string =>
-  css.replace(
-    /url\(\s*(?!["']?data:)(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi,
-    "none",
-  );
+  css
+    .replace(/url\(\s*(?!["']?data:)(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi, "none")
+    .replace(/@font-face\s*\{(?![^}]*url\()[^}]*\}/gi, "@font-face{}");
 const stripInlineUrls = (css: string): string =>
   css.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi, "none");
 

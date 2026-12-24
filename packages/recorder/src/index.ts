@@ -3,18 +3,13 @@ import {
   IncrementalSource,
   type eventWithTime,
 } from "@rrweb/types";
-import {
-  createSanitizer,
-  createTextMask,
-  maskAddress,
-  maskUrl,
-  maskValue,
-} from "./privacy.ts";
+import { maskAddress, maskUrl, maskValue } from "./masking.ts";
+import { createSanitizer, createTextMask } from "./privacy.ts";
 import { isOver, newSession, type Session, SessionStore } from "./session.ts";
 import { watchSignals } from "./signals.ts";
 import { Transport } from "./transport.ts";
 
-export { maskUrl } from "./privacy.ts";
+export { maskUrl } from "./masking.ts";
 
 export interface ReplayOptions {
   /** The replay-kit server, for example `https://replay.example.com`. */

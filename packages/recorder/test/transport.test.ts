@@ -6,7 +6,8 @@ import { Transport } from "../src/transport.ts";
 const settle = () => new Promise<void>((done) => setImmediate(() => setImmediate(done)));
 // Compressing takes several turns of the event loop.
 const until = async (done: () => boolean) => {
-  for (let turn = 0; turn < 500 && !done(); turn += 1) await settle();
+  const latest = performance.now() + 10_000;
+  while (!done() && performance.now() < latest) await settle();
   assert.ok(done(), "nothing happened");
 };
 

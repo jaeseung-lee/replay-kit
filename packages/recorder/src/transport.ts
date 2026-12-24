@@ -17,7 +17,10 @@ export interface TransportOptions {
   tags?: Record<string, string>;
   /** The page's own `fetch`, taken before anything wraps it. */
   fetch: typeof fetch;
-  beacon: (url: string, body: Blob) => boolean;
+  /** Only a web page needs one, to send while it closes. */
+  beacon?: (url: string, body: Blob) => boolean;
+  /** Makes a chunk's text what is sent. The default is gzip, where there is one. */
+  pack?: (body: string) => Promise<Blob | string>;
   /**
    * The server refused the data, or stayed away until too much had piled up.
    * The queue is gone, and what follows would not make sense without it.
@@ -62,6 +65,11 @@ export class Transport {
     this.#cutTimer ??= setTimeout(() => this.flush(), CUT_AFTER_MS);
   }
 
+  /** Whether something cut off waits to arrive. */
+  get isWaiting(): boolean {
+    return this.#queue.length > 0;
+  }
+
   flush(): void {
     this.#cut();
     if (this.#retryTimer && this.#queueChars > GIVE_UP_AT_CHARS) this.#giveUp();
@@ -72,7 +80,7 @@ export class Transport {
   unload(): void {
     this.#cut();
     for (const { url, body } of this.#queue)
-      if (!this.#options.beacon(url, textBlob(body))) break;
+      if (!this.#options.beacon?.(url, textBlob(body))) break;
     this.discard();
   }
 
@@ -115,7 +123,7 @@ export class Transport {
     const generation = this.#generation;
     while (this.#queue[0]) {
       const chunk = this.#queue[0];
-      const packed = await compressed(chunk.body);
+      const packed = await (this.#options.pack ?? compressed)(chunk.body);
       // Discarded meanwhile, so it must not go out any more.
       if (generation !== this.#generation) return;
       const status = await this.#post(chunk.url, packed);
@@ -139,7 +147,7 @@ export class Transport {
   }
 
   /** The response's status, or 0 when there was none. */
-  async #post(url: string, body: Blob): Promise<number> {
+  async #post(url: string, body: Blob | string): Promise<number> {
     try {
       const response = await this.#options.fetch(url, {
         method: "POST",
@@ -167,8 +175,14 @@ async function compressed(body: string): Promise<Blob> {
   return textBlob(await new Response(stream).arrayBuffer());
 }
 
-/** Works on http pages too, where `crypto.randomUUID` does not exist. */
+/**
+ * Works on http pages too, where `crypto.randomUUID` does not exist, and in
+ * React Native, which has no `crypto`. It only has to be unlike the others.
+ */
 export function randomId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const bytes = new Uint8Array(12);
+  if (typeof crypto === "undefined")
+    for (const index of bytes.keys()) bytes[index] = Math.random() * 256;
+  else crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

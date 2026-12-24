@@ -9,7 +9,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "npm run build -w @jaeseung-lee/replay-recorder && npm run build -w @jaeseung-lee/replay-server",
+    "build": "npm run build -w @jaeseung-lee/replay-recorder && npm run build -w @jaeseung-lee/replay-recorder-native && npm run build -w @jaeseung-lee/replay-server",
     "test": "npm run build && node --test 'packages/*/test/*.test.ts' 'test/*.test.ts'",
     "example": "npm run build && node examples/basic/serve.ts"
   },

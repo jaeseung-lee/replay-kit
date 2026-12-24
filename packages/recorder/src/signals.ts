@@ -1,4 +1,4 @@
-import { type Frame, maskAddress, scrubMessage, stackFrames } from "./privacy.ts";
+import { type Frame, maskAddress, scrubMessage, stackFrames } from "./masking.ts";
 
 const SLOW_MS = 10_000;
 // An error in a loop must not fill the session.
@@ -19,87 +19,104 @@ export type Emit = <Tag extends keyof Signals>(
   payload: Signals[Tag],
 ) => void;
 
-/**
- * Reports errors and failed or slow requests. Never a request's body, headers
- * or query. Returns the function that puts the page back as it was.
- */
-export function watchSignals(
-  emit: Emit,
-  maskUrl: (url: URL) => string,
-  ownEndpoint: string,
-): () => void {
+export interface ReporterOptions {
+  emit: Emit;
+  /** Makes a request's address whole. */
+  resolve: (address: string) => string;
+  mask: (address: string) => string;
+  framesOf: (stack: unknown) => Frame[];
+  /** Requests to here are the recorder's own. */
+  ownEndpoint: string;
+}
+
+export interface Reporter {
+  error(from: Signals["error"]["from"], value: unknown): void;
+  request(method: string, address: string, status: number, startedAt: number): void;
+  close(): void;
+}
+
+/** Never a request's body, headers or query, nor an error's words as they are. */
+export function createReporter(options: ReporterOptions): Reporter {
   let left = MOST_PER_PAGE;
   const report: Emit = (tag, payload) => {
-    if (left-- > 0) emit(tag, payload);
+    if (left-- > 0) options.emit(tag, payload);
   };
-
-  const reportError = (from: Signals["error"]["from"], value: unknown): void => {
-    const isError = value instanceof Error;
-    report("error", {
-      from,
-      name: isError ? value.name.slice(0, 100) : "",
-      message: scrubMessage(
-        isError ? value.message : typeof value === "string" ? value : "",
-      ),
-      frames: isError ? stackFrames(value.stack) : [],
-    });
+  return {
+    error(from, value) {
+      const isError = value instanceof Error;
+      report("error", {
+        from,
+        name: isError ? value.name.slice(0, 100) : "",
+        message: scrubMessage(
+          isError ? value.message : typeof value === "string" ? value : "",
+        ),
+        frames: isError ? options.framesOf(value.stack) : [],
+      });
+    },
+    request(method, address, status, startedAt) {
+      const ms = Math.round(performance.now() - startedAt);
+      if (status > 0 && status < 400 && ms < SLOW_MS) return;
+      const url = options.resolve(address);
+      if (url.startsWith(options.ownEndpoint)) return;
+      report("request", {
+        method: method.toUpperCase().slice(0, 10),
+        url: options.mask(url),
+        status,
+        ms,
+      });
+    },
+    close() {
+      left = 0;
+    },
   };
-  const onError = (event: ErrorEvent) =>
-    // A picture that fails to load arrives here too, without either.
-    (event.error || event.message) &&
-    reportError("uncaught", event.error ?? event.message);
-  const onRejection = (event: PromiseRejectionEvent) =>
-    reportError("promise", event.reason);
-  window.addEventListener("error", onError);
-  window.addEventListener("unhandledrejection", onRejection);
+}
 
+export function watchConsole(reporter: Reporter): () => void {
   const consoleError = console.error;
-  const watchedConsoleError = (...args: unknown[]) => {
+  const watched = (...args: unknown[]) => {
     consoleError.apply(console, args);
-    reportError("console", args.find((arg) => arg instanceof Error) ?? args[0]);
+    reporter.error("console", args.find((arg) => arg instanceof Error) ?? args[0]);
   };
-  console.error = watchedConsoleError;
-
-  const reportRequest = (
-    method: string,
-    address: string,
-    status: number,
-    startedAt: number,
-  ): void => {
-    const ms = Math.round(performance.now() - startedAt);
-    if (status > 0 && status < 400 && ms < SLOW_MS) return;
-    const url = new URL(address, location.href).href;
-    if (url.startsWith(ownEndpoint)) return;
-    report("request", {
-      method: method.toUpperCase().slice(0, 10),
-      url: maskAddress(url, maskUrl),
-      status,
-      ms,
-    });
+  console.error = watched;
+  return () => {
+    // Leave alone what someone else has wrapped since; `close` keeps it silent.
+    if (console.error === watched) console.error = consoleError;
   };
+}
 
-  const pageFetch = window.fetch;
+/** Reports failed or slow requests. Returns the function that puts all back. */
+export function watchRequests(reporter: Reporter): () => void {
+  // React Native's `fetch` makes an XMLHttpRequest, which must not count twice.
+  let inFetch = false;
+  const ownFetch = globalThis.fetch;
   const watchedFetch: typeof fetch = async (input, init) => {
     const mode = init?.mode ?? (input instanceof Request ? input.mode : "");
     // Analytics use this. The browser hides the answer, so nobody can tell
     // whether it failed: it always looks like status 0.
-    if (mode === "no-cors") return pageFetch.call(window, input, init);
+    if (mode === "no-cors") return ownFetch.call(globalThis, input, init);
     const startedAt = performance.now();
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
     const address = input instanceof Request ? input.url : String(input);
     try {
-      const response = await pageFetch.call(window, input, init);
-      quietly(() => reportRequest(method, address, response.status, startedAt));
+      let answer: Promise<Response>;
+      inFetch = true;
+      try {
+        answer = ownFetch.call(globalThis, input, init);
+      } finally {
+        inFetch = false;
+      }
+      const response = await answer;
+      quietly(() => reporter.request(method, address, response.status, startedAt));
       return response;
     } catch (error) {
       // The page itself gave up on this one.
       if ((error as Error | null)?.name !== "AbortError")
-        quietly(() => reportRequest(method, address, 0, startedAt));
+        quietly(() => reporter.request(method, address, 0, startedAt));
       throw error;
     }
   };
-  window.fetch = watchedFetch;
+  globalThis.fetch = watchedFetch;
 
   const xhr = XMLHttpRequest.prototype;
   const { open, send } = xhr;
@@ -110,7 +127,7 @@ export function watchSignals(
     url: string | URL,
     ...rest: [boolean?, string?, string?]
   ) {
-    requests.set(this, { method, url: String(url) });
+    if (!inFetch) requests.set(this, { method, url: String(url) });
     return (open as (...args: unknown[]) => void).call(this, method, url, ...rest);
   };
   const watchedSend: typeof send = function (this: XMLHttpRequest, body) {
@@ -119,7 +136,7 @@ export function watchSignals(
       const startedAt = performance.now();
       const done = () =>
         quietly(() =>
-          reportRequest(request.method, request.url, this.status, startedAt),
+          reporter.request(request.method, request.url, this.status, startedAt),
         );
       for (const type of ["load", "error", "timeout"])
         this.addEventListener(type, done, { once: true });
@@ -130,19 +147,45 @@ export function watchSignals(
   xhr.send = watchedSend;
 
   return () => {
-    left = 0;
-    window.removeEventListener("error", onError);
-    window.removeEventListener("unhandledrejection", onRejection);
-    // Leave alone what someone else has wrapped since; `left` keeps it silent.
-    if (console.error === watchedConsoleError) console.error = consoleError;
-    if (window.fetch === watchedFetch) window.fetch = pageFetch;
+    if (globalThis.fetch === watchedFetch) globalThis.fetch = ownFetch;
     if (xhr.open === watchedOpen) xhr.open = open;
     if (xhr.send === watchedSend) xhr.send = send;
   };
 }
 
+/** What goes wrong in a browser. Returns the function that puts the page back. */
+export function watchSignals(
+  emit: Emit,
+  maskUrl: (url: URL) => string,
+  ownEndpoint: string,
+): () => void {
+  const reporter = createReporter({
+    emit,
+    resolve: (address) => new URL(address, location.href).href,
+    mask: (address) => maskAddress(address, maskUrl),
+    framesOf: stackFrames,
+    ownEndpoint,
+  });
+  const onError = (event: ErrorEvent) =>
+    // A picture that fails to load arrives here too, without either.
+    (event.error || event.message) &&
+    reporter.error("uncaught", event.error ?? event.message);
+  const onRejection = (event: PromiseRejectionEvent) =>
+    reporter.error("promise", event.reason);
+  window.addEventListener("error", onError);
+  window.addEventListener("unhandledrejection", onRejection);
+  const cleanups = [watchConsole(reporter), watchRequests(reporter)];
+
+  return () => {
+    reporter.close();
+    window.removeEventListener("error", onError);
+    window.removeEventListener("unhandledrejection", onRejection);
+    for (const cleanup of cleanups) cleanup();
+  };
+}
+
 /** Watching must never break what it watches. */
-function quietly(action: () => void): void {
+export function quietly(action: () => void): void {
   try {
     action();
   } catch {

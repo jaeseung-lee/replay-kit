@@ -86,9 +86,9 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
   ): Promise<void> {
     const project = byKey.get(url.searchParams.get("key") ?? "");
     const { origin } = request.headers;
-    if (!project || !origin || !allowsOrigin(project, origin))
+    if (!project || !allowsOrigin(project, origin))
       return reply(response, 403, "unknown project or origin");
-    response.setHeader("access-control-allow-origin", origin);
+    if (origin) response.setHeader("access-control-allow-origin", origin);
     response.setHeader("vary", "origin");
 
     const [session = "", page = "", number = ""] = url.pathname.split("/").slice(3);

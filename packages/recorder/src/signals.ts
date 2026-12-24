@@ -80,6 +80,10 @@ export function watchSignals(
 
   const pageFetch = window.fetch;
   const watchedFetch: typeof fetch = async (input, init) => {
+    const mode = init?.mode ?? (input instanceof Request ? input.mode : "");
+    // Analytics use this. The browser hides the answer, so nobody can tell
+    // whether it failed: it always looks like status 0.
+    if (mode === "no-cors") return pageFetch.call(window, input, init);
     const startedAt = performance.now();
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");

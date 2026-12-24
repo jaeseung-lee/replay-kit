@@ -128,6 +128,41 @@ describe("in Chrome", { concurrency: true }, () => {
     assert.equal(events.filter(({ type }) => type === 2).length, 2, "a snapshot per page load");
   });
 
+  test("a request whose answer the browser hides is not a failed one", async (t) => {
+    const { page, api, sessions } = await open(t);
+    await page.route("https://other.example/**", (route) =>
+      route.request().url().includes("blocked") ? route.abort() : route.fulfill({ body: "" }),
+    );
+    await page.click("#agree");
+    await recording(page);
+    const kinds = await page.evaluate(async () => {
+      const ask = (path: string, mode: RequestMode) =>
+        fetch(`https://other.example/${path}`, { method: "POST", mode }).then(
+          ({ type }) => type,
+          () => "refused",
+        );
+      return [
+        await ask("analytics", "no-cors"),
+        await fetch(new Request("https://other.example/analytics", { mode: "no-cors" })).then(
+          ({ type }) => type,
+        ),
+        await ask("analytics/blocked", "no-cors"),
+        await ask("payment/blocked", "cors"),
+      ];
+    });
+    assert.deepEqual(kinds, ["opaque", "opaque", "refused", "refused"]);
+    await leave(page);
+
+    const [summary] = await sessions();
+    const events = (await (await api(`/${summary.session}`)).json()) as any[];
+    assert.deepEqual(
+      events
+        .filter(({ type, data }) => type === 5 && data.tag === "request")
+        .map(({ data }) => [data.payload.url, data.payload.status]),
+      [["https://other.example/payment/blocked", 0]],
+    );
+  });
+
   test("a private screen is never recorded, and recording goes on after it", async (t) => {
     const { page, api, sessions } = await open(t);
     await page.click("#agree");

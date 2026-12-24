@@ -19,6 +19,7 @@ const MOST_FINDINGS = 500;
 const MOST_VISITS = 1_000;
 const MOST_NAMES = 1_000;
 const MOST_NODES_PER_NAME = 5_000;
+const MOST_NODES_IN_NAME = 20;
 const MOST_PARENTS = 100;
 const TRAIL = 10;
 
@@ -319,8 +320,10 @@ class PageTree {
     }
     let words = "";
     let icon = "";
-    for (const inner of within(node)) {
-      if (!inner.attributes && words.length < 200) words += inner.text;
+    const inside = [...within(node, MOST_NODES_IN_NAME + 1)];
+    // What a larger one shows first says nothing about it.
+    for (const inner of inside.length > MOST_NODES_IN_NAME ? [] : inside) {
+      if (!inner.attributes) words += inner.text;
       if (inner.tag === "svg" && !icon)
         icon = text(inner.attributes?.class, 60).split(/\s+/).slice(0, 2).join(" ");
     }

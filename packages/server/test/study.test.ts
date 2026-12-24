@@ -127,6 +127,15 @@ test("clicking again and again without an answer is one problem", () => {
   assert.deepEqual(kinds(...counting), []);
 });
 
+test("a click beside everything is not named after something in the page", () => {
+  const { findings } = session(
+    ...start(),
+    click(1_000, 2),
+    [1_010, 5, custom("error", { from: "uncaught", name: "E", message: "x" })],
+  );
+  assert.equal(findings[0]!.trail[1]!.on, "html 1");
+});
+
 test("names follow the page as it changes", () => {
   const added = { ...el(50, "button", {}, words("새로 만들기")) };
   const happened = [

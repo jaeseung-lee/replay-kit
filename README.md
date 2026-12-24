@@ -1,13 +1,14 @@
 # replay-kit
 
-웹 앱의 사용 화면을 녹화해 내 서버에 저장하고 다시 보는 패키지다. 어떤 제품에도 의존하지 않으며, 서버 한 대로 여러 프로젝트를 받는다.
+웹과 React Native 앱의 사용 화면을 녹화해 내 서버에 저장하고 다시 보는 패키지다. 어떤 제품에도 의존하지 않으며, 서버 한 대로 여러 프로젝트를 받는다.
 
 | 패키지 | 하는 일 |
 | --- | --- |
 | `@jaeseung-lee/replay-recorder` | 브라우저에서 화면과 오류를 기록해 보낸다 |
+| `@jaeseung-lee/replay-recorder-native` | React Native 앱에서 같은 일을 한다. 네이티브 모듈이 없다 |
 | `@jaeseung-lee/replay-server` | 기록을 받아 저장하고, 재생 화면과 하루 보고서를 보여 준다 |
 
-글자와 입력값은 브라우저를 떠나기 전에 가려진다. 무엇이 남고 무엇이 남지 않는지는 [설계 문서](docs/design.md#가림-규칙)에 있다.
+글자와 입력값은 기기를 떠나기 전에 가려진다. 무엇이 남고 무엇이 남지 않는지는 [설계 문서](docs/design.md#가림-규칙)에 있다.
 
 ## 예제 실행
 
@@ -35,10 +36,10 @@ const replay = createReplay({
   release: "배포 버전",
 });
 
-// 사용자가 녹화를 허용한 뒤에 부른다.
+// 사용자가 허용한 뒤에, 또는 거부하지 않은 사용자에게만 부른다.
 replay.start();
 
-// 허용을 취소하거나 로그아웃할 때 부른다.
+// 사용자가 거부할 때 부른다.
 replay.stop();
 ```
 
@@ -61,6 +62,36 @@ HTML에서도 정할 수 있다.
 | `data-replay-block` | 통째로 빈 상자로 바꾼다 |
 
 사이트가 CSP를 쓰면 `connect-src`에 서버 주소를 넣는다.
+
+## React Native 앱에 붙이기
+
+```tsx
+import { createNativeReplay } from "@jaeseung-lee/replay-recorder-native";
+
+const replay = createNativeReplay({
+  endpoint: "https://replay.example.com",
+  projectKey: "프로젝트의 공개 키",
+  app: "my-app",
+  shouldRecord: (path) => path.startsWith("/orders"),
+  release: "앱 버전",
+});
+
+function Root() {
+  const pathname = usePathname();
+  // 새 화면이 그려지기 전에 알려야 녹화하지 않을 화면이 찍히지 않는다.
+  useLayoutEffect(() => replay.showScreen(pathname), [pathname]);
+  useEffect(() => replay.start(), []);
+  return (
+    <View style={{ flex: 1 }} {...replay.rootProps}>
+      <App />
+    </View>
+  );
+}
+```
+
+`release`, `tags`, `sampleRate`는 웹과 같다. 사람이 쓰지 않는 기기는 `unattended: true`로 화면 없이 오류만 남긴다. 화면은 React Native 0.82부터 녹화된다. 나머지는 [앱 녹화](docs/design.md#앱-녹화)에 있다.
+
+서버에는 앱마다 `nativeApp`을 켠 프로젝트를 만든다.
 
 ## 서버 실행
 
@@ -86,6 +117,7 @@ REPLAY_ADMIN_TOKEN="24자 이상의 비밀값" npx replay-server replay.config.j
 ```
 
 - `key`는 웹 앱에 들어가 누구나 볼 수 있다. 쓰기만 되고 읽을 수는 없다.
+- 앱의 프로젝트는 `origins`를 `[]`로 두고 `"nativeApp": true`를 넣는다. 주소로 막을 수 없으므로 웹과 키를 나눈다.
 - `REPLAY_ADMIN_TOKEN`은 모든 프로젝트의 녹화를 읽고 지울 수 있다. 웹 앱이나 저장소에 넣지 않는다.
 - `REPLAY_REPORT_TOKEN`을 정하면 그 값으로 보고서만 읽을 수 있다. 24자 이상이고 관리자 토큰과 달라야 한다.
 - 매일 새벽 5시에 전날의 [보고서](docs/nightly-analysis.md)를 만든다. 날짜는 설정의 `timeZone`(예: `"Asia/Tokyo"`)을 따르고, 없으면 UTC다.

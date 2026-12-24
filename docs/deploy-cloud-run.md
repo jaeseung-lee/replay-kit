@@ -47,6 +47,8 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregi
 }
 ```
 
+앱의 프로젝트는 `"origins": [], "nativeApp": true`로 적는다. 이 항목을 모르는 옛 서버에 설정을 먼저 올리면 서버가 뜨지 않으므로, 서버부터 배포한다.
+
 `maxBytesPerDay`는 공개 키를 남용당했을 때의 저장 비용을 막는다. 작은 기록도 4KB로 세므로, 200MB면 하루에 약 5만 번까지 받는다.
 
 ### 2. 서버 계정과 비밀

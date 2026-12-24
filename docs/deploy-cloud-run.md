@@ -26,13 +26,14 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregi
 
 ### 1. 설정
 
-`replay.config.json`. 앞의 네 줄은 Cloud Run에 맞춘 값이므로 그대로 둔다.
+`replay.config.json`. 앞의 세 줄은 Cloud Run에 맞춘 값이므로 그대로 둔다. `timeZone`은 보고서의 하루를 나누는 시간대다.
 
 ```json
 {
   "host": "0.0.0.0",
   "port": 8080,
   "upkeepEveryMinutes": 0,
+  "timeZone": "Asia/Tokyo",
   "bucket": "버킷",
   "projects": [
     {
@@ -111,6 +112,16 @@ gcloud scheduler jobs create http replay-upkeep --location=$REGION --schedule='*
 ```bash
 gcloud secrets versions add replay-config --data-file=replay.config.json
 gcloud run services update replay-server --region=$REGION --update-secrets=/config/replay.config.json=replay-config:2
+```
+
+### 보고서 토큰
+
+[매일 새벽 분석](nightly-analysis.md)을 하는 AI에게 줄 토큰이다. 보고서만 읽을 수 있다.
+
+```bash
+openssl rand -base64 33 | tr -d '\n' | gcloud secrets create replay-report-token --data-file=-
+gcloud secrets add-iam-policy-binding replay-report-token --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor
+gcloud run services update replay-server --region=$REGION --update-secrets=REPLAY_REPORT_TOKEN=replay-report-token:1
 ```
 
 ## 비용

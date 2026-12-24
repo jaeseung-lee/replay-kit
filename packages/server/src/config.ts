@@ -15,6 +15,8 @@ export interface ReplayConfig {
   projects: Project[];
   /** A session is complete when nothing has arrived for this long. Default 35. */
   completeAfterMinutes?: number;
+  /** Whose midnight ends a report's day, such as `Asia/Tokyo`. Default UTC. */
+  timeZone?: string;
 }
 
 const ORIGIN = /^https?:\/\/(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/;
@@ -51,11 +53,21 @@ export function checkConfig(value: unknown): ReplayConfig {
   }
   if (!isLimit(config.completeAfterMinutes))
     fail("completeAfterMinutes must be a positive number");
+  if (!isTimeZone(config.timeZone ?? "UTC"))
+    fail("timeZone must be a name such as Asia/Tokyo");
   return config;
 }
 
 const isLimit = (value: unknown): boolean =>
   value === undefined || (typeof value === "number" && value > 0);
+
+function isTimeZone(name: unknown): boolean {
+  try {
+    return typeof name === "string" && !!new Intl.DateTimeFormat("en", { timeZone: name });
+  } catch {
+    return false;
+  }
+}
 
 /** `https://*.example.com` stands for one or more labels before the domain. */
 export function allowsOrigin(project: Project, origin: string): boolean {

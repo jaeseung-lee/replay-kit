@@ -265,4 +265,85 @@ describe("in Chrome", { concurrency: true }, () => {
     if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT });
     assert.deepEqual(problems, []);
   });
+
+  test("the day's report finds what went wrong and leads to its replay", async (t) => {
+    const { example, page, sessions, stored } = await open(t);
+    await page.click("#agree");
+    await recording(page);
+    // Pressed, and the person waits for something to happen.
+    await page.click("#dead");
+    await page.waitForTimeout(600);
+    await page.mouse.move(300, 300);
+    await page.waitForTimeout(2_500);
+    await page.click("h1");
+    await page.fill("[name=name]", TYPED[0]!);
+    await page.click("form button:not([type])");
+    await page.waitForSelector(".failed");
+    // The viewer opens a second early, when the failure must be on the screen.
+    await page.waitForTimeout(1_200);
+    await page.click("#crash");
+    await page.click("text=주문 1042");
+    await page.waitForTimeout(300);
+    await page.click("text=새 주문");
+    await page.waitForSelector("form");
+    await page.waitForTimeout(300);
+    // Nobody waits for this one.
+    await page.click("#dead", { clickCount: 4, delay: 20 });
+    await page.waitForTimeout(500);
+    await leave(page);
+
+    const [summary] = await sessions();
+    const today = new Date().toISOString().slice(0, 10);
+    const report = (await (
+      await fetch(`${example.replayUrl}/v1/projects/demo/reports/${today}`, {
+        headers: { authorization: `Bearer ${example.adminToken}` },
+      })
+    ).json()) as any;
+    assert.deepEqual(
+      report.problems.map(({ kind, what, sessions }: any) => [kind, what, sessions]).sort(),
+      [
+        ["dead", `main > form > button 3 "반응 없는 버튼" @ ${example.appUrl}/`, 1],
+        ["error", 'TypeError: Cannot save order for [email]: "..."', 1],
+        ["rage", `main > form > button 3 "반응 없는 버튼" @ ${example.appUrl}/`, 1],
+        ["request", `POST ${example.appUrl}/api/orders/:id → 500`, 1],
+      ],
+    );
+    const momentsOf = (wanted: string) =>
+      report.problems.find(({ kind }: any) => kind === wanted).moments;
+    assert.deepEqual(
+      momentsOf("request")[0].trail.slice(-4).map(({ did, on }: any) => [did, on]),
+      [
+        ["click", 'main > h1 1 "새 주문"'],
+        ["input", "main > form > input 1"],
+        ["click", 'main > form > button 1 "저장"'],
+        ["request", `POST ${example.appUrl}/api/orders/:id → 500`],
+      ],
+    );
+    assert.deepEqual(
+      report.moves.map(({ from, to }: any) => [from, to].map((url) => new URL(url).pathname)),
+      [["/", "/orders/:id"], ["/orders/:id", "/"]],
+    );
+    const everything = JSON.stringify(report) + (await stored());
+    for (const words of PRIVATE) assert.ok(!everything.includes(words), `leaked: ${words}`);
+
+    const problems: string[] = [];
+    page.on("pageerror", (error) => problems.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+    await page.goto(`${example.replayUrl}/#project=demo&report=${today}`);
+    await page.fill("#token", example.adminToken);
+    await page.click("#login button");
+    const found = page.locator(".found", { has: page.locator(".what:has-text('TypeError')") });
+    await found.locator("summary").click();
+    if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT, fullPage: true });
+    await found.locator("button").click();
+    const replayed = page.frameLocator("#player iframe");
+    await replayed.locator("p.failed").waitFor({ timeout: 5_000 });
+    // The same moment by its link, as the morning's message has it.
+    await page.goto("about:blank");
+    await page.goto(
+      `${example.replayUrl}/#project=demo&session=${summary.session}&at=${momentsOf("error")[0].at}`,
+    );
+    await replayed.locator("p.failed").waitFor({ timeout: 5_000 });
+    assert.deepEqual(problems, []);
+  });
 });

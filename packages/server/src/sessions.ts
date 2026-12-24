@@ -53,11 +53,15 @@ export class Sessions {
     return body.length;
   }
 
-  /** Newest first. */
-  async list(project: string): Promise<SessionSummary[]> {
+  /** Newest first. `near` leaves out sessions whose ID is not of about that day. */
+  async list(project: string, near?: number): Promise<SessionSummary[]> {
     const filed = await this.#store.list(`sessions/${project}/`);
     const bodies = await this.#getAll(
-      filed.filter(({ key }) => key.endsWith(".summary.json")),
+      filed.filter(
+        ({ key }) =>
+          key.endsWith(".summary.json") &&
+          (near === undefined || Math.abs(dayOf(key.split("/")[2]!) - near) <= DAY_MS),
+      ),
     );
     return bodies
       .map((body): SessionSummary => JSON.parse(body.toString("utf8")))

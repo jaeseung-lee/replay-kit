@@ -47,8 +47,8 @@ header {
 }
 #refresh { margin-left: auto; }
 nav { overflow-y: auto; border-right: 1px solid var(--line); background: var(--paper); }
-#sessions { list-style: none; margin: 0; padding: 0; }
-#sessions button {
+nav ul { list-style: none; margin: 0; padding: 0; }
+nav button {
   display: block;
   width: 100%;
   border: 0;
@@ -57,9 +57,9 @@ nav { overflow-y: auto; border-right: 1px solid var(--line); background: var(--p
   padding: 10px 16px;
   text-align: left;
 }
-#sessions button:hover { background: var(--ground); }
-#sessions button[aria-current="true"] { background: #e8effc; }
-#sessions span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+nav button:hover { background: var(--ground); }
+nav button[aria-current="true"] { background: #e8effc; }
+nav span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quiet { color: var(--quiet); }
 .problem { color: var(--problem); }
 
@@ -75,6 +75,29 @@ main { overflow: auto; padding: 16px; min-width: 0; }
 #facts dt { color: var(--quiet); }
 #facts dd { margin: 0; overflow-wrap: anywhere; }
 #delete { color: var(--problem); }
+
+#views { display: flex; }
+#views button { border-radius: 0; }
+#views button:first-child { border-radius: 6px 0 0 6px; }
+#views button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+#views button[aria-pressed="true"] { background: #e8effc; color: var(--accent); }
+
+#report { max-width: 880px; }
+#report h2 { font-size: 18px; }
+#report h3 { font-size: 14px; margin: 28px 0 8px; }
+#report p { margin: 0; }
+.found { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 8px; }
+.found .what { font-weight: 600; overflow-wrap: anywhere; }
+.found details { margin-top: 6px; }
+.found summary { cursor: pointer; }
+.found ol { margin: 6px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.found time { color: var(--quiet); margin-right: 8px; font-variant-numeric: tabular-nums; }
+.found pre { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--quiet); }
+.table { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+th { color: var(--quiet); font-weight: 500; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 1000px) {
   #replay { grid-template-columns: minmax(0, 1fr); }

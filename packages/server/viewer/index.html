@@ -22,10 +22,17 @@
       <header>
         <h1>세션 리플레이</h1>
         <label>프로젝트 <select id="project"></select></label>
-        <label><input id="only-problems" type="checkbox" /> 문제가 있는 세션만</label>
+        <div id="views" role="group" aria-label="볼 것">
+          <button type="button" value="sessions" aria-pressed="true">녹화</button>
+          <button type="button" value="reports" aria-pressed="false">보고서</button>
+        </div>
+        <label id="filter"><input id="only-problems" type="checkbox" /> 문제가 있는 세션만</label>
         <button id="refresh" type="button">새로고침</button>
       </header>
-      <nav aria-label="세션 목록"><ul id="sessions"></ul></nav>
+      <nav aria-label="목록">
+        <ul id="sessions"></ul>
+        <ul id="reports" hidden></ul>
+      </nav>
       <main>
         <p id="notice" role="status">목록에서 세션을 고르세요.</p>
         <section id="replay" hidden>
@@ -37,6 +44,7 @@
             <button id="delete" type="button">이 세션 삭제</button>
           </aside>
         </section>
+        <article id="report" hidden></article>
       </main>
     </div>
   </body>

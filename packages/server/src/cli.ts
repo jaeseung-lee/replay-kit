@@ -33,6 +33,7 @@ try {
         ? new FileStore(resolve(path, "..", dataDir ?? "data"))
         : new BucketStore(bucket),
     adminToken: process.env.REPLAY_ADMIN_TOKEN ?? "",
+    reportToken: process.env.REPLAY_REPORT_TOKEN,
   });
   const maintain = () =>
     server.maintain().catch((error) => console.error("replay-kit: upkeep failed", error));

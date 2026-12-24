@@ -10,12 +10,14 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { BadRequest, isCurrent, PAGE_ID, readChunk, SESSION_ID } from "./chunk.ts";
 import { allowsOrigin, checkConfig, type Project, type ReplayConfig } from "./config.ts";
+import { REPORT_DATE, Reports } from "./reports.ts";
 import { HEAVIEST_SESSION, Sessions } from "./sessions.ts";
 import type { ReplayStore } from "./store.ts";
 
 export { type BucketOptions, BucketStore } from "./bucket.ts";
 export type { ReplayEvent } from "./chunk.ts";
 export { checkConfig, type Project, type ReplayConfig } from "./config.ts";
+export type { Moment, Problem, Report, Screen } from "./reports.ts";
 export { Sessions, type SessionSummary } from "./sessions.ts";
 export { FileStore, type ReplayStore, type StoredObject } from "./store.ts";
 
@@ -31,14 +33,20 @@ export interface ReplayServerOptions {
   store: ReplayStore;
   /** Reads and deletes sessions. At least 24 characters. */
   adminToken: string;
+  /**
+   * Reads the daily reports and nothing else, for whoever studies them. At
+   * least 24 characters, and not the admin token.
+   */
+  reportToken?: string;
 }
 
 export interface ReplayServer {
   /** A plain Node server, not listening yet. */
   http: Server;
   /**
-   * Files quiet sessions and deletes expired ones. Run it every few minutes, or
-   * have something send `POST /v1/upkeep`.
+   * Files quiet sessions, deletes expired ones, and makes the report of a day
+   * that is over. Run it every few minutes, or have something send
+   * `POST /v1/upkeep`.
    */
   maintain(now?: number): Promise<void>;
 }
@@ -48,7 +56,13 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
   if (options.adminToken.length < 24)
     throw new Error("the admin token must be at least 24 characters");
   const adminToken = digest(options.adminToken);
+  if (options.reportToken !== undefined && options.reportToken.length < 24)
+    throw new Error("the report token must be at least 24 characters");
+  if (options.reportToken === options.adminToken)
+    throw new Error("the report token must not be the admin token");
+  const reportToken = options.reportToken === undefined ? null : digest(options.reportToken);
   const sessions = new Sessions(options.store);
+  const reports = new Reports(options.store, sessions, config.timeZone);
   const projects = new Map(config.projects.map((project) => [project.id, project]));
   const byKey = new Map(config.projects.map((project) => [project.key, project]));
   const viewer = viewerFiles();
@@ -115,22 +129,32 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
     url: URL,
   ): Promise<void> {
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
-    if (!token || !timingSafeEqual(digest(token), adminToken))
-      return reply(response, 401, "wrong token");
-    const [, , , id, kind, session, ...rest] = url.pathname.split("/");
+    const isToken = (known: Buffer | null) =>
+      !!token && !!known && timingSafeEqual(digest(token), known);
+    const isAdmin = isToken(adminToken);
+    if (!isAdmin && !isToken(reportToken)) return reply(response, 401, "wrong token");
+    const [, , , id, kind, name, ...rest] = url.pathname.split("/");
     if (id === undefined && request.method === "GET")
       return json(response, [...projects.keys()]);
     const project = projects.get(id ?? "");
+    if (project && kind === "reports" && !rest.length && request.method === "GET") {
+      if (name === undefined) return json(response, await reports.list(project.id));
+      const report =
+        REPORT_DATE.test(name) && (await reports.get(project.id, name, Date.now()));
+      return report ? json(response, report) : reply(response, 404, "not found");
+    }
+    if (!isAdmin) return reply(response, 403, "this token reads reports only");
     if (!project || kind !== "sessions" || rest.length)
       return reply(response, 404, "not found");
-    if (session === undefined && request.method === "GET")
+    if (name === undefined && request.method === "GET")
       return json(response, await sessions.list(project.id));
-    if (!SESSION_ID.test(session ?? "")) return reply(response, 404, "not found");
+    if (!SESSION_ID.test(name ?? "")) return reply(response, 404, "not found");
     if (request.method === "DELETE") {
-      await sessions.delete(project.id, session!);
+      await sessions.delete(project.id, name!);
+      await reports.forget(project.id, name!);
       return reply(response, 204);
     }
-    const events = await sessions.events(project.id, session!);
+    const events = await sessions.events(project.id, name!);
     if (!events) return reply(response, 404, "not found");
     json(response, events);
   }
@@ -142,7 +166,10 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
       for (const project of projects.values()) {
         await sessions.complete(project.id, now - quietFor);
         await sessions.deleteExpired(project, now);
+        await reports.deleteExpired(project, now);
       }
+      // Last: it takes the longest, and may fail without holding up the rest.
+      for (const project of projects.values()) await reports.file(project.id, now);
     })().finally(() => (maintaining = undefined));
     return maintaining;
   }

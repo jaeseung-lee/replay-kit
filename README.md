@@ -5,7 +5,7 @@
 | 패키지 | 하는 일 |
 | --- | --- |
 | `@jaeseung-lee/replay-recorder` | 브라우저에서 화면과 오류를 기록해 보낸다 |
-| `@jaeseung-lee/replay-server` | 기록을 받아 저장하고, 재생 화면을 보여 준다 |
+| `@jaeseung-lee/replay-server` | 기록을 받아 저장하고, 재생 화면과 하루 보고서를 보여 준다 |
 
 글자와 입력값은 브라우저를 떠나기 전에 가려진다. 무엇이 남고 무엇이 남지 않는지는 [설계 문서](docs/design.md#가림-규칙)에 있다.
 
@@ -87,6 +87,8 @@ REPLAY_ADMIN_TOKEN="24자 이상의 비밀값" npx replay-server replay.config.j
 
 - `key`는 웹 앱에 들어가 누구나 볼 수 있다. 쓰기만 되고 읽을 수는 없다.
 - `REPLAY_ADMIN_TOKEN`은 모든 프로젝트의 녹화를 읽고 지울 수 있다. 웹 앱이나 저장소에 넣지 않는다.
+- `REPLAY_REPORT_TOKEN`을 정하면 그 값으로 보고서만 읽을 수 있다. 24자 이상이고 관리자 토큰과 달라야 한다.
+- 매일 새벽 5시에 전날의 [보고서](docs/nightly-analysis.md)를 만든다. 날짜는 설정의 `timeZone`(예: `"Asia/Tokyo"`)을 따르고, 없으면 UTC다.
 - 기본으로 이 컴퓨터에서만 접속된다. 공개할 때는 HTTPS를 처리하는 프록시 뒤에 둔다.
 - 세션은 마지막 기록에서 35분이 지나면 목록에 나타난다(`completeAfterMinutes`).
 - 5분마다 세션을 정리한다(`upkeepEveryMinutes`). 요청이 없을 때 서버를 멈추는 곳에서는 `0`으로 두고 밖에서 `POST /v1/upkeep`을 부른다. [Cloud Run에 배포](docs/deploy-cloud-run.md)가 그렇게 한다.
@@ -116,14 +118,18 @@ gcloud storage buckets add-iam-policy-binding gs://버킷 --member=serviceAccoun
 
 ## 관리자 API
 
-`Authorization: Bearer <관리자 토큰>`이 필요하다.
+`Authorization: Bearer <관리자 토큰>`이 필요하다. 프로젝트 목록과 보고서는 보고서 토큰으로도 읽는다.
 
 | 요청 | 결과 |
 | --- | --- |
 | `GET /v1/projects` | 프로젝트 ID 목록 |
 | `GET /v1/projects/{id}/sessions` | 세션 요약, 최신순 |
 | `GET /v1/projects/{id}/sessions/{session}` | rrweb 이벤트 전체 |
-| `DELETE /v1/projects/{id}/sessions/{session}` | 세션 삭제 |
+| `DELETE /v1/projects/{id}/sessions/{session}` | 세션 삭제. 보고서에서도 그 세션의 순간을 뺀다 |
+| `GET /v1/projects/{id}/reports` | 만들어 둔 보고서의 날짜, 최신순 |
+| `GET /v1/projects/{id}/reports/{날짜}` | 하루 보고서. 아직 끝나지 않은 날은 지금까지의 기록으로 만든다 |
+
+재생 화면은 링크로 열 수 있다. `/#project={id}&session={session}&at={밀리초 시각}`은 그 순간을, `/#project={id}&report={날짜}`는 보고서를 연다. 토큰은 링크에 넣지 않는다.
 
 ## 개발
 

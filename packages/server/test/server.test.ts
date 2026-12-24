@@ -11,6 +11,7 @@ import { createReplayServer, FileStore, Sessions } from "../src/index.ts";
 
 const ORIGIN = "https://app.example.com";
 const TOKEN = "test-token-that-is-long-enough";
+const REPORT_TOKEN = "test-token-for-the-reports-only";
 const DAY_MS = 24 * 60 * 60_000;
 const PAGE = "a".repeat(24);
 
@@ -40,6 +41,7 @@ async function start(...projects: Project[]) {
     config: { projects: projects.length ? projects : [project()] },
     store: new FileStore(dir),
     adminToken: TOKEN,
+    reportToken: REPORT_TOKEN,
   });
   await new Promise<void>((done) => server.http.listen(0, "127.0.0.1", done));
   const url = `http://127.0.0.1:${(server.http.address() as AddressInfo).port}`;
@@ -145,7 +147,10 @@ test("a session arrives, is filed in order and can be read and deleted", async (
   assert.equal((await read(`/demo/sessions/${session}`, "DELETE")).status, 204);
   assert.equal((await read(`/demo/sessions/${session}`)).status, 404);
   const left = await readdir(dir, { recursive: true, withFileTypes: true });
-  assert.deepEqual(left.filter((entry) => entry.isFile()), []);
+  assert.deepEqual(
+    left.filter((entry) => entry.isFile() && !entry.parentPath.endsWith("reports/demo")),
+    [],
+  );
 });
 
 test("a session still in use is not filed", async () => {
@@ -259,6 +264,48 @@ test("reading needs the admin token, and one project never shows another's", asy
   assert.equal((await read("/demo/sessions/..%2F..%2Fx")).status, 404);
 });
 
+test("the report token reads reports and nothing else", async () => {
+  const { send, settle, read } = await start();
+  const session = sessionId();
+  const error = event(5, { tag: "error", payload: { name: "Error", message: "x" } });
+  await send({ session, events: [event(5, { tag: "page", payload: {} }), error] });
+  await settle();
+  const today = new Date().toISOString().slice(0, 10);
+  const asReporter = (path: string, method?: string) => read(path, method, REPORT_TOKEN);
+
+  assert.deepEqual(await (await asReporter("")).json(), ["demo"]);
+  const report = await (await asReporter(`/demo/reports/${today}`)).json();
+  assert.equal(report.problems[0].what, "Error: x");
+  assert.equal(report.problems[0].moments[0].session, session);
+  const dates = await (await asReporter("/demo/reports")).json();
+  assert.ok(dates.length && !dates.includes(today), "upkeep filed a day that is over");
+  assert.equal((await asReporter(`/demo/reports/${dates[0]}`)).status, 200);
+
+  assert.equal((await asReporter("/demo/sessions")).status, 403);
+  assert.equal((await asReporter(`/demo/sessions/${session}`)).status, 403);
+  assert.equal((await asReporter(`/demo/sessions/${session}`, "DELETE")).status, 403);
+  for (const path of ["known", "2020-01-01", "..%2Fknown", `${today}/x`])
+    assert.notEqual((await asReporter(`/demo/reports/${path}`)).status, 200, path);
+  assert.equal((await read("/demo/reports", "GET", "demo-public-key-0001")).status, 401);
+
+  // Deleting a session takes what it did out of the reports.
+  assert.equal((await read(`/demo/sessions/${session}`, "DELETE")).status, 204);
+  const after = await (await read(`/demo/reports/${today}`)).json();
+  assert.equal(after.sessions, 0);
+});
+
+test("a report token must be its own secret", () => {
+  const make = (reportToken: string) => () =>
+    createReplayServer({
+      config: { projects: [project()] },
+      store: new FileStore("/nowhere"),
+      adminToken: TOKEN,
+      reportToken,
+    });
+  assert.throws(make("short"), /report token must be at least/);
+  assert.throws(make(TOKEN), /must not be the admin token/);
+});
+
 test("sessions past their days are deleted, filed or not", async () => {
   const { send, settle, server, dir, read } = await start();
   await send({ session: sessionId(Date.now(), "c") });
@@ -268,7 +315,11 @@ test("sessions past their days are deleted, filed or not", async () => {
   assert.equal((await (await read("/demo/sessions")).json()).length, 2);
   await server.maintain(Date.now() + 9 * DAY_MS);
   const left = await readdir(dir, { recursive: true, withFileTypes: true });
-  assert.deepEqual(left.filter((entry) => entry.isFile()), []);
+  // The report of the last day, which had nobody, and the list of known problems.
+  assert.deepEqual(
+    left.filter((entry) => entry.isFile() && !entry.parentPath.endsWith("reports/demo")),
+    [],
+  );
 });
 
 test("stored files are for this user only", async () => {
@@ -342,4 +393,5 @@ test("a wrong config says what is wrong", () => {
     assert.throws(() => checkConfig({ projects: [project(changes)] }), message);
   assert.throws(() => checkConfig({ projects: [project(), project()] }), /used twice/);
   assert.throws(() => checkConfig({}), /projects must be/);
+  assert.throws(() => checkConfig({ projects: [project()], timeZone: "Tokio" }), /timeZone/);
 });

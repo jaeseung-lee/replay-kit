@@ -86,7 +86,7 @@ beforeEach(() => {
 after(() => replay.stop());
 
 test("a visit to an app is studied like one to a web page", async () => {
-  await begin();
+  await begin("/campaign/42", { privateWords: new Set(["Hanako"]) });
   tap(cancel);
   await pass(1_000);
   await fetch("https://api.example.com/campaign/42/apply?name=hanako", { method: "POST" });
@@ -100,8 +100,9 @@ test("a visit to an app is studied like one to a web page", async () => {
   );
   assert.equal(findings.length, 1);
   assert.equal(findings[0]!.what, "POST https://api.example.com/campaign/:id/apply → 500");
-  assert.ok(findings[0]!.trail.some(({ did, on }) => did === "click" && on === "button 2"));
-  assert.doesNotMatch(JSON.stringify(sent), /hanako|申/i);
+  assert.ok(findings[0]!.trail.some(({ did, on }) => did === "click" && on === 'button 2 "Cancel"'));
+  assert.match(JSON.stringify(sent), /申し込む/);
+  assert.doesNotMatch(JSON.stringify(sent), /hanako/i);
 });
 
 test("a private screen is neither looked at nor told", async () => {

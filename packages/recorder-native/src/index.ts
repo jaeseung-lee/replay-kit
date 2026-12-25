@@ -5,7 +5,7 @@ import {
   StyleSheet,
   TurboModuleRegistry,
 } from "react-native";
-import { type Frame, maskPath, maskWebAddress } from "../../recorder/src/masking.ts";
+import { type Frame, maskPath, maskWebAddress, WordMask } from "../../recorder/src/masking.ts";
 import { isOver, newSession, type Session } from "../../recorder/src/session.ts";
 import {
   createReporter,
@@ -29,6 +29,12 @@ export interface NativeReplayOptions {
   release?: string;
   /** Short facts about the visit, such as a role. Never anything personal. */
   tags?: Record<string, string>;
+  /**
+   * What people entered and the app may show again, such as names and messages.
+   * The app's text is recorded as it is, but these words become stars. The app
+   * may add to the set at any time.
+   */
+  privateWords?: ReadonlySet<string>;
   /** The share of sessions to record, from 0 to 1. Default 1. */
   sampleRate?: number;
   /**
@@ -140,7 +146,7 @@ function record(options: NativeReplayOptions, current: Current): Recording {
   const endpoint = options.endpoint.replace(/\/$/, "");
   const sampleRate = options.sampleRate ?? 1;
   const cleanups: (() => void)[] = [];
-  const screen = new Screen(StyleSheet.flatten);
+  const screen = new Screen(StyleSheet.flatten, new WordMask(options.privateWords));
 
   let session: Session = newSession(Date.now(), sampleRate);
   let ended = false;

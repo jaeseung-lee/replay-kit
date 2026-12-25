@@ -1,7 +1,7 @@
 {
   "name": "@jaeseung-lee/replay-recorder-native",
-  "version": "0.1.0",
-  "description": "Records a React Native app's sessions, with text hidden, and sends them to a replay-kit server.",
+  "version": "0.2.0",
+  "description": "Records a React Native app's sessions, with what people entered hidden, and sends them to a replay-kit server.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jaeseung-lee/replay-kit.git",

@@ -11,6 +11,84 @@ export const maskText = (text: string): string =>
 
 export const maskValue = (value: string): string => (value ? HIDDEN_VALUE : "");
 
+const EMAIL = /[\w.%+-]{1,64}@[\w-]+(?:\.[\w-]+)+/g;
+// Starts as a phone number does, so that dates and prices stay.
+const PHONE = /(?<![\d.,/-])(?:\+\d{1,3}[\s(.-]*|\(?0)\d(?:[\s().-]{0,2}\d){7,11}(?!\d)/g;
+
+// "Li" is not in "Link", nor a short name in a longer word of katakana. Other
+// scripts put words together without a sign, so there it is hidden.
+const RUNS = [/[a-z\d]/i, /[\u30a1-\u30fa\u30fc]/];
+const isOneRun = (a: string | undefined, b: string | undefined): boolean =>
+  a !== undefined && b !== undefined && RUNS.some((run) => run.test(a) && run.test(b));
+
+/** One letter or a small number is everywhere, and says nothing about anybody. */
+const isTelling = (word: string): boolean => word.length > 1 && !/^[\d\s.,]{0,3}$/.test(word);
+
+/**
+ * Text of the page is recorded as it is, except what somebody entered: the app
+ * names such words, and what stands in a field is known here.
+ */
+export class WordMask {
+  readonly #privateWords: ReadonlySet<string>;
+  #known = 0;
+  /** By their first two letters, so thousands of them cost no time. */
+  readonly #byStart = new Map<string, Set<string>>();
+  readonly #fields = new WeakMap<object, { value: string }>();
+  readonly #typed = new Set<{ value: string }>();
+
+  /** The app may add to `privateWords` at any time. */
+  constructor(privateWords: ReadonlySet<string> = new Set()) {
+    this.#privateWords = privateWords;
+  }
+
+  /** What stands in a field now. It stays hidden after the field is gone. */
+  type(field: object, value: string): void {
+    let entry = this.#fields.get(field);
+    if (!entry) {
+      if (!value) return;
+      this.#fields.set(field, (entry = { value }));
+      this.#typed.add(entry);
+    }
+    entry.value = value;
+  }
+
+  hide(text: string): string {
+    if (!/\S/.test(text)) return text;
+    this.#learn();
+    const hidden = text.replace(EMAIL, maskText).replace(PHONE, maskText).split("");
+    for (let at = 0; at < text.length - 1; at += 1)
+      for (const word of this.#byStart.get(text.slice(at, at + 2)) ?? [])
+        if (text.startsWith(word, at)) this.#star(text, hidden, at, word);
+    for (const { value } of this.#typed)
+      for (const word of linesOf(value))
+        for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1))
+          this.#star(text, hidden, at, word);
+    return hidden.join("");
+  }
+
+  #star(text: string, hidden: string[], at: number, word: string): void {
+    const end = at + word.length;
+    if (isOneRun(text[at - 1], text[at]) || isOneRun(text[end - 1], text[end])) return;
+    for (let i = at; i < end; i += 1) hidden[i] = maskText(text[i]!);
+  }
+
+  #learn(): void {
+    if (this.#privateWords.size === this.#known) return;
+    this.#known = this.#privateWords.size;
+    for (const value of this.#privateWords)
+      for (const word of linesOf(value)) {
+        const start = word.slice(0, 2);
+        const words = this.#byStart.get(start);
+        if (words) words.add(word);
+        else this.#byStart.set(start, new Set([word]));
+      }
+  }
+}
+
+/** A page may show each line on its own. */
+const linesOf = (value: string): string[] =>
+  value.split("\n").map((line) => line.trim()).filter(isTelling);
+
 const PLAIN_PART = /^(?:[a-z][a-z_.-]{0,29}|v\d{1,2})$/i;
 
 /** `/users/42?tab=a#b` → `/users/:id`. Only plain words stay. */

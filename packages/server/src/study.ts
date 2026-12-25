@@ -303,8 +303,8 @@ class PageTree {
   }
 
   /**
-   * Such as `dialog > form > button 2 "Save"`. The recording has no names or
-   * labels, so an element is told by where it is.
+   * Such as `dialog > form > button 2 "Save"`. Words alone do not tell which one
+   * it is, so an element is told by where it is, too.
    */
   nameOf(id: number): string {
     const node = this.#nodes.get(id);
@@ -327,7 +327,7 @@ class PageTree {
       if (inner.tag === "svg" && !icon)
         icon = text(inner.attributes?.class, 60).split(/\s+/).slice(0, 2).join(" ");
     }
-    // Hidden text is only stars.
+    // What people entered is only stars.
     words = words.replace(/[*＊\s]+/g, " ").trim().slice(0, 40);
     const own = `${kind} ${number}${words && ` "${words}"`}${icon && ` (${icon})`}`;
     return [...parts.slice(0, 3).reverse().map(kindOf), own].join(" > ");

@@ -7,11 +7,13 @@ import {
   maskWebAddress,
   scrubMessage,
   stackFrames,
+  WordMask,
 } from "../src/masking.ts";
 import { createSanitizer } from "../src/privacy.ts";
 
 const sanitize = createSanitizer({
   maskUrl,
+  words: new WordMask(new Set(["Hana"])),
   keepAttributes: ["data-kept"],
   isStyle: (id) => id === 9,
 });
@@ -38,6 +40,37 @@ test("a font that cannot load leaves its place only, the other rules stay", () =
 
 test("text keeps its shape only", () => {
   assert.equal(maskText("Hana 花子 1!"), "**** ＊＊ **");
+});
+
+test("the page's words stay, and what people entered does not", () => {
+  const privateWords = new Set(["이재승", "Li", "スン", "A", "12", "1行目の話\n2行目の話"]);
+  const mask = new WordMask(privateWords);
+  const cases = {
+    "이재승님의 신청": "＊＊＊님의 신청",
+    // Not inside a longer word, where the writing tells.
+    "Link Li, Li2": "Link **, Li2",
+    "レッスン・スンさん": "レッスン・＊＊さん",
+    "A 12 / 1,200円": "A 12 / 1,200円",
+    "2行目の話": "*＊＊＊＊",
+    "문의 hana@example.com 090-1234-5678 +81 90 1234 5678":
+      "문의 **************** ************* *** ** **** ****",
+    "連絡先はhana.y@example.co.jpです": "連絡先は********************です",
+    "2026-12-25 10:30 ~ 2026.12.31, 0.5% 100,000,000원 1234567890":
+      "2026-12-25 10:30 ~ 2026.12.31, 0.5% 100,000,000원 1234567890",
+    " \n ": " \n ",
+  };
+  for (const [text, expected] of Object.entries(cases)) assert.equal(mask.hide(text), expected);
+  privateWords.add("신청");
+  assert.equal(mask.hide("이재승님의 신청"), "＊＊＊님의 ＊＊", "a word that came later");
+});
+
+test("what stands in a field is hidden elsewhere, not what stood there on the way", () => {
+  const mask = new WordMask();
+  const field = {};
+  for (const value of ["캠", "캠페인", "캠페인 참여하고 싶어요\n감사합니다"]) mask.type(field, value);
+  assert.equal(mask.hide("캠페인 목록"), "캠페인 목록");
+  assert.equal(mask.hide("미리보기: 캠페인 참여하고 싶어요"), "미리보기: ＊＊＊ ＊＊＊＊ ＊＊＊");
+  assert.equal(mask.hide("감사합니다"), "＊＊＊＊＊");
 });
 
 test("addresses keep plain words of the path only", () => {
@@ -134,14 +167,14 @@ test("only attributes that shape the layout stay", () => {
     "aria-label": "SECRET",
     rr_src: "/SECRET",
     value: "SECRET",
-    placeholder: "Hana",
+    placeholder: "Hana 様",
   };
   const { data } = mutation({ attributes: [{ id: 1, attributes }] });
   assert.deepEqual(data.attributes[0].attributes, {
     class: "row",
     "data-kept": "1",
     value: "***",
-    placeholder: "****",
+    placeholder: "**** 様",
   });
 });
 

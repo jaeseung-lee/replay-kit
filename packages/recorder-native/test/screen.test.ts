@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { WordMask } from "../../recorder/src/masking.ts";
 import { Screen } from "../src/screen.ts";
 import { Element, StyleSheet } from "./fake-react-native.ts";
 
-const read = () => new Screen(StyleSheet.flatten);
+const read = (...privateWords: string[]) =>
+  new Screen(StyleSheet.flatten, new WordMask(new Set(privateWords)));
 const HEIGHT = 800;
 
 /** The tree as short words, the way a player would hold it. */
@@ -22,26 +24,27 @@ const words = ({ tagName, attributes = {}, textContent, childNodes = [] }: Node)
 const button = (...children: Element[]) => new Element("View", { onClick() {} }, children);
 const text = (value: string) => new Element("Paragraph", {}, value);
 
-test("a screen is told as boxes, with every word hidden", () => {
+test("a screen is told as boxes, with what people entered hidden", () => {
   const root = new Element("View", {}, [
-    new Element("View", {}, [text("Hanako"), button(text("申し込む"))]),
+    new Element("View", {}, [text("Hanakoさん"), text("メモ：来週行きます"), button(text("申し込む"))]),
     new Element("Image", { source: { uri: "https://a.example/hanako.jpg" } }),
     new Element("RNSVGSvgView"),
-    new Element("TextInput", { text: "hanako", placeholder: "お名前", mostRecentEventCount: 2 }),
+    new Element("TextInput", { text: "来週行きます", placeholder: "お名前", mostRecentEventCount: 2 }),
     new Element("View", { style: { display: "none", backgroundColor: "red" } }),
   ]);
-  const snapshot = read().snapshot(root, HEIGHT);
+  const snapshot = read("Hanako").snapshot(root, HEIGHT);
   assert.deepEqual(words(bodyOf(snapshot)), [
     "body", "",
-    ["div", "", "******"],
-    ["div", "button", ["div", "", "＊＊＊＊"]],
+    ["div", "", "******さん"],
+    ["div", "", "メモ：＊＊＊＊＊＊"],
+    ["div", "button", ["div", "", "申し込む"]],
     ["div", "picture"],
     ["svg", "ChevronLeft"],
     ["input", ""],
   ]);
   const input = bodyOf(snapshot).childNodes!.at(-1)!.attributes!;
-  assert.deepEqual([input.value, input.placeholder], ["***", "＊＊＊"]);
-  assert.doesNotMatch(JSON.stringify(snapshot), /hanako|申|名前|example/i);
+  assert.deepEqual([input.value, input.placeholder], ["***", "お名前"]);
+  assert.doesNotMatch(JSON.stringify(snapshot), /hanako|来週|example/i);
 });
 
 test("only the open screen counts, and a window is on top of it", () => {
@@ -56,9 +59,9 @@ test("only the open screen counts, and a window is on top of it", () => {
   ]);
   assert.deepEqual(words(bodyOf(read().snapshot(root, HEIGHT))), [
     "body", "",
-    ["main", "", ["div", "", "**"]],
-    ["main", "", ["div", "", "****"]],
-    ["div", "dialog", ["div", "button", ["div", "", "*****"]]],
+    ["main", "", ["div", "", "bb"]],
+    ["main", "", ["div", "", "dddd"]],
+    ["div", "dialog", ["div", "button", ["div", "", "eeeee"]]],
   ]);
 });
 

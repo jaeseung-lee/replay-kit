@@ -9,7 +9,7 @@ import { startExample } from "../examples/basic/serve.ts";
 
 // Typed by the person, or written in the example's pages.
 const TYPED = ["Hanako-typed", "pw-typed", "memo-typed"];
-const PRIVATE = [...TYPED, "SECRET", "야마다", "하나코"];
+const PRIVATE = [...TYPED, "SECRET", "야마다", "하나코", "1234-5678"];
 
 let browser: Browser;
 before(async () => {
@@ -72,7 +72,7 @@ async function leave(page: Page) {
 }
 
 describe("in Chrome", { concurrency: true }, () => {
-  test("records what a person did, and nothing they typed or read", async (t) => {
+  test("records what a person did, and nothing they entered", async (t) => {
     const { example, page, bodies, api, sessions, stored } = await open(t);
     await page.waitForTimeout(300);
     assert.equal(bodies.length, 0, "nothing goes out before the person agrees");
@@ -96,7 +96,8 @@ describe("in Chrome", { concurrency: true }, () => {
 
     const everything = bodies.join("\n") + (await stored());
     for (const words of PRIVATE) assert.ok(!everything.includes(words), `leaked: ${words}`);
-    assert.ok(everything.includes("새 주문"), "text marked as safe is shown");
+    for (const words of ["새 주문", "받는 사람", "저장하지 못했습니다", "미리보기", "주문 상세", '"placeholder":"이름"'])
+      assert.ok(everything.includes(words), `the page's own words are shown: ${words}`);
 
     const [summary, ...others] = await sessions();
     assert.equal(others.length, 0, "one session");

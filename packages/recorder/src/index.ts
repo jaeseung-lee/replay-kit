@@ -3,8 +3,8 @@ import {
   IncrementalSource,
   type eventWithTime,
 } from "@rrweb/types";
-import { maskAddress, maskUrl, maskValue } from "./masking.ts";
-import { createSanitizer, createTextMask } from "./privacy.ts";
+import { maskAddress, maskUrl, maskValue, WordMask } from "./masking.ts";
+import { createSanitizer, createTextMask, isWrittenIn } from "./privacy.ts";
 import { isOver, newSession, type Session, SessionStore } from "./session.ts";
 import { watchSignals } from "./signals.ts";
 import { Transport } from "./transport.ts";
@@ -25,11 +25,11 @@ export interface ReplayOptions {
   /** The share of sessions to record, from 0 to 1. Default 1. */
   sampleRate?: number;
   /**
-   * A CSS selector for elements whose text is safe to show, besides
-   * `[data-replay-show]`. Everything else is recorded as stars.
-   * `[data-replay-hide]` inside such an element hides its text again.
+   * What people entered and the page may show again, such as names and messages.
+   * The page's text is recorded as it is, but these words become stars. The app
+   * may add to the set at any time.
    */
-  showText?: string;
+  privateWords?: ReadonlySet<string>;
   /** Attributes to keep besides the ones that shape the layout. */
   keepAttributes?: string[];
   /** Replaces the default, which keeps plain words of the path only. */
@@ -80,9 +80,7 @@ function record(options: ReplayOptions): () => void {
   const sampleRate = options.sampleRate ?? 1;
   const store = new SessionStore(options.projectKey);
   const cleanups: (() => void)[] = [];
-  const showText = `:is(${["[data-replay-show]", options.showText].filter(Boolean).join(", ")})`;
-  // A selector that does not parse fails here, not while the page is recorded.
-  document.createDocumentFragment().querySelector(showText);
+  const words = new WordMask(options.privateWords);
 
   let session: Session =
     store.take(Date.now()) ?? newSession(Date.now(), sampleRate);
@@ -112,6 +110,7 @@ function record(options: ReplayOptions): () => void {
 
   const sanitize = createSanitizer({
     maskUrl: mask,
+    words,
     keepAttributes: options.keepAttributes ?? [],
     isStyle: (id) => rrweb?.mirror.getNode(id)?.nodeName.toUpperCase() === "STYLE",
   });
@@ -166,9 +165,12 @@ function record(options: ReplayOptions): () => void {
     stopRrweb = rrweb({
       emit: onEvent,
       maskAllInputs: true,
-      maskInputFn: maskValue,
+      maskInputFn: (value, field) => {
+        if (isWrittenIn(field)) words.type(field, value);
+        return maskValue(value);
+      },
       maskTextSelector: "*",
-      maskTextFn: createTextMask(showText),
+      maskTextFn: createTextMask(words),
       blockSelector: BLOCKED,
       slimDOMOptions: "all",
       sampling: { scroll: 150, input: "last" },
@@ -224,6 +226,11 @@ function record(options: ReplayOptions): () => void {
   };
   listen(window, "popstate", afterMove);
   listen(window, "hashchange", afterMove);
+  // rrweb tells of a change only once the field is left. The page may show it sooner.
+  listen(document, "input", (event) => {
+    const field = event.composedPath()[0];
+    if (isWrittenIn(field)) words.type(field, field.value);
+  });
   listen(document, "visibilitychange", () => {
     if (document.visibilityState === "hidden") transport.flush();
   });

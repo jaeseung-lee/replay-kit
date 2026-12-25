@@ -1,6 +1,6 @@
 import { EventType, IncrementalSource, NodeType } from "@rrweb/types";
 import type { eventWithTime, serializedNodeWithId } from "@rrweb/types";
-import { maskAddress, maskText, maskValue } from "./masking.ts";
+import { maskAddress, maskText, maskValue, type WordMask } from "./masking.ts";
 
 /**
  * What may leave the browser. rrweb hides text and inputs but not attributes,
@@ -9,22 +9,38 @@ import { maskAddress, maskText, maskValue } from "./masking.ts";
  * hidden until it is allowed here.
  */
 
-// Text starts with this only when `createTextMask` chose to show it. It is a
+// Text starts with this only when `createTextMask` has seen it. It is a
 // Unicode noncharacter, so no page contains it. The sanitizer removes it.
 const SHOWN = "\uFDD0";
 
-/** rrweb's `maskTextFn`: hides all text except inside `showText` elements. */
-export function createTextMask(showText: string) {
-  const nearest = `${showText}, [data-replay-hide]`;
+// The title may be named after a person, and no recording shows it.
+const HIDDEN_TEXT =
+  "[data-replay-hide], title, textarea, [contenteditable]:not([contenteditable=false])";
+
+function isHidden(element: Element): boolean {
+  if (element.closest(HIDDEN_TEXT)) return true;
+  const root = element.getRootNode();
+  return root instanceof ShadowRoot && isHidden(root.host);
+}
+
+/** rrweb's `maskTextFn`: hides what people entered and shows the rest. */
+export function createTextMask(words: WordMask) {
   return (text: string, element: HTMLElement | null): string => {
     if (element?.tagName.toUpperCase() === "STYLE") return SHOWN + text;
-    const closest = element?.closest(nearest);
-    return closest?.matches(showText) &&
-      !closest.hasAttribute("data-replay-hide")
-      ? SHOWN + text
-      : maskText(text);
+    return element && !isHidden(element) ? SHOWN + words.hide(text) : maskText(text);
   };
 }
+
+/**
+ * Whether the page may show its value again, which is then to be hidden. Not a
+ * search or a choice from a list, because what is looked for is the page's own,
+ * and not a password, which need not be remembered.
+ */
+export const isWrittenIn = (field: unknown): field is HTMLInputElement | HTMLTextAreaElement =>
+  field instanceof HTMLTextAreaElement ||
+  (field instanceof HTMLInputElement &&
+    !/^(?:password|search|checkbox|radio|button|submit|reset|image|range|color)$/.test(field.type) &&
+    !field.closest("[role=search], [role=combobox]"));
 
 // What the layout is drawn from. Names, links, titles, labels and values are
 // not on it.
@@ -65,6 +81,7 @@ const KEPT_SOURCES = new Set<IncrementalSource>([
 
 export interface SanitizerOptions {
   maskUrl: (url: URL) => string;
+  words: WordMask;
   keepAttributes: readonly string[];
   /** Whether the recorded node with this ID is a `<style>`. */
   isStyle: (id: number) => boolean;
@@ -83,7 +100,7 @@ export function createSanitizer(options: SanitizerOptions) {
 
   const attribute = (name: string, value: unknown): unknown => {
     if (name === "value") return maskValue(String(value ?? ""));
-    if (name === "placeholder") return maskText(String(value ?? ""));
+    if (name === "placeholder") return options.words.hide(String(value ?? ""));
     if (!kept.has(name)) return undefined;
     if (name === "_cssText") return stripCssUrls(String(value));
     if (name === "style") return inlineStyle(value);

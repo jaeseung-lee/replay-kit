@@ -8,7 +8,7 @@
 | `@jaeseung-lee/replay-recorder-native` | React Native 앱에서 같은 일을 한다. 네이티브 모듈이 없다 |
 | `@jaeseung-lee/replay-server` | 기록을 받아 저장하고, 재생 화면과 하루 보고서를 보여 준다 |
 
-글자와 입력값은 기기를 떠나기 전에 가려진다. 무엇이 남고 무엇이 남지 않는지는 [설계 문서](docs/design.md#가림-규칙)에 있다.
+화면에 쓰인 글자는 그대로 남고, 이용자가 입력한 것과 이미지는 기기를 떠나기 전에 가려진다. 무엇이 남고 무엇이 남지 않는지는 [설계 문서](docs/design.md#가림-규칙)에 있다.
 
 ## 예제 실행
 
@@ -49,7 +49,7 @@ replay.stop();
 | `release` | 배포 버전. 오류가 난 코드를 찾을 때 쓴다 |
 | `tags` | 역할처럼 짧은 정보 10개까지. 개인정보를 넣지 않는다 |
 | `sampleRate` | 녹화할 세션의 비율, 0~1. 기본 1 |
-| `showText` | 글자를 그대로 보여도 되는 요소의 CSS 선택자. 예: `"button, label"` |
+| `privateWords` | 이용자가 입력했고 화면에 다시 나올 수 있는 말(이름, 문의 내용 등)의 `Set`. 화면 글자는 그대로 남지만 이 말은 `*`가 된다. 녹화 중에 더해도 된다 |
 | `keepAttributes` | 추가로 남길 HTML 속성 |
 | `maskUrl` | 주소를 가리는 방법을 직접 정한다 |
 
@@ -57,8 +57,7 @@ HTML에서도 정할 수 있다.
 
 | 속성 | 뜻 |
 | --- | --- |
-| `data-replay-show` | 이 안의 글자는 그대로 보인다. 고정 문구에만 쓴다 |
-| `data-replay-hide` | 드러낸 곳 안에서 다시 가린다 |
+| `data-replay-hide` | 이 안의 글자를 모두 가린다 |
 | `data-replay-block` | 통째로 빈 상자로 바꾼다 |
 
 사이트가 CSP를 쓰면 `connect-src`에 서버 주소를 넣는다.

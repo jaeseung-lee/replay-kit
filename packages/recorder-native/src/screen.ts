@@ -1,9 +1,10 @@
-import { maskText, maskValue } from "../../recorder/src/masking.ts";
+import { maskValue, WordMask } from "../../recorder/src/masking.ts";
 
 /**
  * Draws an app's screen as a web page: every element that can be seen becomes a
  * box at its place. The player, the server and the study then need to know
- * nothing about apps. Text leaves here as stars, pictures as empty boxes.
+ * nothing about apps. What people entered leaves here as stars, pictures as
+ * empty boxes.
  */
 
 /** What an element offers in React Native's new architecture, since 0.82. */
@@ -22,7 +23,7 @@ interface Box {
   element: HostElement;
   tag: string;
   attributes: Record<string, string>;
-  /** Already hidden. */
+  /** Hidden once the whole screen is read, with all that is typed on it. */
   text?: string;
   /** For what is typed into: whether it holds anything, and how often it changed. */
   typed?: { value: string; count: number };
@@ -57,12 +58,14 @@ export const isReadable = (root: unknown): root is HostElement =>
 
 export class Screen {
   readonly #flatten: (style: unknown) => Values | undefined;
+  readonly #words: WordMask;
   #ids = new WeakMap<object, number>();
   #lastId = ID.body;
   #boxes: Box[] = [];
 
-  constructor(flatten: (style: unknown) => Values | undefined) {
+  constructor(flatten: (style: unknown) => Values | undefined, words = new WordMask()) {
     this.#flatten = flatten;
+    this.#words = words;
   }
 
   /** The screen as a whole, as rrweb's full snapshot. Nothing before it counts. */
@@ -185,6 +188,7 @@ export class Screen {
     const boxes: Box[] = [];
     if (!isReadable(root)) return boxes;
     let left = MOST_BOXES;
+    const texts: Box[] = [];
 
     const readAll = (parent: HostElement, corner: Point, into: Box[], keep = false): void => {
       const children = [...parent.childNodes].filter((child) => child.nodeType === ELEMENT);
@@ -228,6 +232,10 @@ export class Screen {
         textId: 0,
       };
       into.push(box);
+      if (box.text !== undefined) texts.push(box);
+      if (box.typed && typeof props.text === "string") this.#words.type(element, props.text);
+      if (box.attributes.placeholder)
+        box.attributes.placeholder = this.#words.hide(box.attributes.placeholder);
       if (!kind.isLeaf)
         readAll(
           element,
@@ -242,6 +250,7 @@ export class Screen {
     };
 
     readAll(root, { x: 0, y: 0 }, boxes);
+    for (const box of texts) box.text = this.#words.hide(box.text!);
     return boxes;
   }
 }
@@ -298,7 +307,7 @@ function kindOf(element: HostElement, props: Values): Kind {
     const isFilled = typeof props.text === "string" ? props.text !== "" : count > 0;
     return {
       tag: props.multiline === true ? "textarea" : "input",
-      attributes: { ...attributes, placeholder: maskText(wordsOf(props.placeholder)) },
+      attributes: { ...attributes, placeholder: wordsOf(props.placeholder) },
       content: { typed: { value: maskValue(isFilled ? "filled" : ""), count } },
       isLeaf: true,
     };
@@ -307,7 +316,7 @@ function kindOf(element: HostElement, props: Values): Kind {
     return {
       tag: "div",
       attributes,
-      content: { text: maskText(element.textContent) },
+      content: { text: element.textContent },
       isLeaf: true,
     };
   if (/^RNSVGSvgView/.test(name)) {

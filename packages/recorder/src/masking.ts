@@ -27,13 +27,24 @@ const isTelling = (word: string): boolean => word.length > 1 && !/^[\d\s.,]{0,3}
 // Somebody may be called "통" or "翼". One such letter is a name only on its own,
 // or before what is written right after a name. Ranges, as an old Hermes cannot
 // read \p{L} and would not start the app.
-const SYLLABLE = "\u3041-\u3096\u30a1-\u30fa\u3400-\u9fff\uac00-\ud7a3";
+const HIRAGANA = "\u3041-\u3096";
+const HAN = "\u3400-\u9fff";
+const SYLLABLE = `${HIRAGANA}\u30a1-\u30fa${HAN}\uac00-\ud7a3`;
 const isOneSyllable = (word: string): boolean => new RegExp(`^[${SYLLABLE}]$`).test(word);
-const LETTER = `[a-zA-Z\\d\u00c0-\u024f\u30fc${SYLLABLE}]`;
-const AFTER_NAME =
-  "(?:님|씨|さん|様)?(?:이|가|은|는|을|를|의|에|에게|에서|께|께서|와|과|도|만|は|が|を|の|に|と|も|へ)?";
-const findOneSyllables = (names: Iterable<string>): RegExp =>
-  new RegExp(`(?<!${LETTER})[${[...names].join("")}](?=${AFTER_NAME}(?!${LETTER}))`, "g");
+const LETTER = `a-zA-Z\\d\u00c0-\u024f\u30fc${SYLLABLE}`;
+const AFTER_NAME = "(?:씨)?(?:이|가|은|는|을|를|의|에|에게|에서|와|과|도|만)?";
+function findOneSyllables(names: string[]): RegExp {
+  const name = `[${names.join("")}]`;
+  // Japanese has no spaces: there, hiragana is what stands around a name.
+  const hanName = `(?=[${HAN}])${name}`;
+  const wordBefore = LETTER.replace(HIRAGANA, "");
+  return new RegExp(
+    `${name}(?=님|さん|様)` +
+      `|(?<![${LETTER}])${name}(?=${AFTER_NAME}(?![${LETTER}]))` +
+      `|(?<![${wordBefore}])${hanName}(?=[はがをのにともへで]|(?![${LETTER}]))`,
+    "g",
+  );
+}
 
 /**
  * Text of the page is recorded as it is, except what somebody entered: the app

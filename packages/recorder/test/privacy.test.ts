@@ -65,16 +65,20 @@ test("the page's words stay, and what people entered does not", () => {
 });
 
 test("a name of one letter is hidden where it stands as a name", () => {
-  const mask = new WordMask(new Set(["통", "켄 ", "翼", "이", "A", "7"]));
+  const mask = new WordMask(new Set(["통", "켄 ", "翼", "이", "い", "A", "7"]));
   const cases = {
     "통": "＊",
     "통, 켄 외 2명": "＊, ＊ 외 2명",
     "통을(를) 배정했습니다": "＊을(를) 배정했습니다",
     "통님의 하루": "＊님의 하루",
-    "翼さんは休み": "翼さんは休み",
-    "翼さん": "＊さん",
+    "翼さんは休み": "＊さんは休み",
+    "担当は翼さんです": "担当は＊さんです",
+    "担当を翼に変更": "担当を＊に変更",
+    "翼を選択、担当は翼。": "＊を選択、担当は＊。",
     // Not where it is a part of a word.
     "통합 통화 보통 교통이 이번 A 7": "통합 통화 보통 교통이 이번 A 7",
+    "右翼手 翼竜の本 尾翼を": "右翼手 翼竜の本 尾翼を",
+    "はい、いいえ": "はい、いいえ",
   };
   for (const [text, hidden] of Object.entries(cases)) assert.equal(mask.hide(text), hidden);
 });

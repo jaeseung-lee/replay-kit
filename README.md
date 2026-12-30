@@ -50,7 +50,7 @@ replay.stop();
 | `tags` | 역할처럼 짧은 정보 10개까지. 개인정보를 넣지 않는다 |
 | `sampleRate` | 녹화할 세션의 비율, 0~1. 기본 1 |
 | `privateWords` | 이용자가 입력했고 화면에 다시 나올 수 있는 말(이름, 문의 내용 등)의 `Set`. 화면 글자는 그대로 남지만 이 말은 `*`가 된다. 녹화 중에 더해도 된다 |
-| `keepAttributes` | 추가로 남길 HTML 속성 |
+| `keepAttributes` | 추가로 남길 HTML 속성. `[data-size="sm"]`처럼 페이지의 CSS가 고르는 속성은 저절로 남는다 |
 | `maskUrl` | 주소를 가리는 방법을 직접 정한다 |
 
 HTML에서도 정할 수 있다.

@@ -24,6 +24,28 @@ const isOneRun = (a: string | undefined, b: string | undefined): boolean =>
 /** One letter or a small number is everywhere, and says nothing about anybody. */
 const isTelling = (word: string): boolean => word.length > 1 && !/^[\d\s.,]{0,3}$/.test(word);
 
+// Somebody may be called "통" or "翼". One such letter is a name only on its own,
+// or before what is written right after a name. Ranges, as an old Hermes cannot
+// read \p{L} and would not start the app.
+const HIRAGANA = "\u3041-\u3096";
+const HAN = "\u3400-\u9fff";
+const SYLLABLE = `${HIRAGANA}\u30a1-\u30fa${HAN}\uac00-\ud7a3`;
+const isOneSyllable = (word: string): boolean => new RegExp(`^[${SYLLABLE}]$`).test(word);
+const LETTER = `a-zA-Z\\d\u00c0-\u024f\u30fc${SYLLABLE}`;
+const AFTER_NAME = "(?:씨)?(?:이|가|은|는|을|를|의|에|에게|에서|와|과|도|만)?";
+function findOneSyllables(names: string[]): RegExp {
+  const name = `[${names.join("")}]`;
+  // Japanese has no spaces: there, hiragana is what stands around a name.
+  const hanName = `(?=[${HAN}])${name}`;
+  const wordBefore = LETTER.replace(HIRAGANA, "");
+  return new RegExp(
+    `${name}(?=님|さん|様)` +
+      `|(?<![${LETTER}])${name}(?=${AFTER_NAME}(?![${LETTER}]))` +
+      `|(?<![${wordBefore}])${hanName}(?=[はがをのにともへで]|(?![${LETTER}]))`,
+    "g",
+  );
+}
+
 /**
  * Text of the page is recorded as it is, except what somebody entered: the app
  * names such words, and what stands in a field is known here.
@@ -33,6 +55,9 @@ export class WordMask {
   #known = 0;
   /** By their first two letters, so thousands of them cost no time. */
   readonly #byStart = new Map<string, Set<string>>();
+  #oneSyllables: RegExp | undefined;
+  /** A picture of a person often shows the first letter of the name instead. */
+  readonly #initials = new Set<string>();
   readonly #fields = new WeakMap<object, { value: string }>();
   readonly #typed = new Set<{ value: string }>();
 
@@ -55,10 +80,14 @@ export class WordMask {
   hide(text: string): string {
     if (!/\S/.test(text)) return text;
     this.#learn();
+    if (this.#initials.has(text.trim())) return maskText(text);
     const hidden = text.replace(EMAIL, maskText).replace(PHONE, maskText).split("");
     for (let at = 0; at < text.length - 1; at += 1)
       for (const word of this.#byStart.get(text.slice(at, at + 2)) ?? [])
         if (text.startsWith(word, at)) this.#star(text, hidden, at, word);
+    if (this.#oneSyllables)
+      for (const { 0: name, index } of text.matchAll(this.#oneSyllables))
+        hidden[index] = maskText(name);
     for (const { value } of this.#typed)
       for (const word of linesOf(value))
         for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1))
@@ -78,10 +107,13 @@ export class WordMask {
     for (const value of this.#privateWords)
       for (const word of linesOf(value)) {
         const start = word.slice(0, 2);
+        if (/[a-z\u00c0-\uffff]/i.test(word[0]!)) this.#initials.add(word[0]!);
         const words = this.#byStart.get(start);
         if (words) words.add(word);
         else this.#byStart.set(start, new Set([word]));
       }
+    const names = [...this.#privateWords].map((word) => word.trim()).filter(isOneSyllable);
+    if (names.length) this.#oneSyllables = findOneSyllables(names);
   }
 }
 

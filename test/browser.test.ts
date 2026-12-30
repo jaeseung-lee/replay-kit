@@ -267,6 +267,119 @@ describe("in Chrome", { concurrency: true }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test("the replay is laid out as the page was", async (t) => {
+    const { example, page, bodies, sessions } = await open(t);
+    const boxes = () =>
+      [...document.querySelectorAll<HTMLElement>("main *")].map((element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return `${element.tagName} ${Math.round(width)}x${Math.round(height)}`;
+      });
+    await page.evaluate(() => {
+      document.head.insertAdjacentHTML(
+        "beforeend",
+        `<style>
+          .switch { display: block; }
+          .switch[data-size="sm"] { width: 24px; height: 14px; }
+          .switch[data-size="sm"][aria-checked="true"] { width: 30px; }
+          .fill { position: relative; width: 90px; height: 60px; }
+          textarea.grows { field-sizing: content; }
+        </style>`,
+      );
+      document.querySelector("#screen")!.innerHTML = `
+        <h1>배치</h1>
+        <span class="switch" role="switch" data-size="sm" aria-checked="false" aria-label="SECRET"></span>
+        <div class="late" data-late="wide">나중에 온 스타일</div>
+        <picture><img id="slow" alt="SECRET" /></picture>
+        <div class="fill"><img style="position: absolute; inset: 0; width: 100%; height: 100%" /></div>
+        <video controls width="160" height="90"></video>
+        <textarea class="grows"></textarea>`;
+    });
+    await page.click("#agree");
+    await recording(page);
+    await page.fill("textarea", "memo-typed\n".repeat(6));
+    await page.evaluate(async () => {
+      document.querySelector(".switch")!.setAttribute("aria-checked", "true");
+      const picture = document.querySelector<HTMLImageElement>("#slow")!;
+      picture.src = `data:image/svg+xml,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"/>',
+      )}`;
+      await picture.decode();
+      const style = document.createElement("style");
+      style.textContent = '[data-late="wide"] { width: 333px; height: 44px; }';
+      document.head.append(style);
+    });
+    // The viewer opens a moment a second early.
+    await page.waitForTimeout(1_500);
+    const live = await page.evaluate(boxes);
+    for (const box of ["SPAN 30x14", "DIV 333x44", "IMG 120x80", "IMG 90x60", "VIDEO 160x90"])
+      assert.ok(live.includes(box), `the page itself has ${box}: ${live}`);
+    const at = await page.evaluate(() => {
+      setTimeout(() => {
+        throw new TypeError("here");
+      });
+      return Date.now();
+    });
+    await page.waitForTimeout(100);
+    await leave(page);
+    for (const words of ["SECRET", "memo-typed"])
+      assert.ok(!bodies.join("\n").includes(words), `leaked: ${words}`);
+
+    const [summary] = await sessions();
+    await page.goto(`${example.replayUrl}/#project=demo&session=${summary.session}&at=${at}`);
+    await page.fill("#token", example.adminToken);
+    await page.click("#login button");
+    const replayed = page.frameLocator("#player iframe");
+    await replayed.locator("h1:has-text('배치')").waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(300);
+    if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT });
+    assert.deepEqual(await replayed.locator("body").evaluate(boxes), live);
+  });
+
+  test("the mouse goes where the person's went", async (t) => {
+    const { example, page, api, sessions } = await open(t);
+    await page.click("#agree");
+    await recording(page);
+    const at = Date.now();
+    const path: string[] = [];
+    for (let step = 0; step <= 20; step++) {
+      const [x, y] = [100 + step * 40, 200 + step * 20];
+      await page.mouse.move(x, y);
+      path.push(`${x},${y}`);
+      // rrweb notes a place every 50 ms.
+      await page.waitForTimeout(60);
+    }
+    // It sends the places together, every half second.
+    await page.waitForTimeout(700);
+    await leave(page);
+
+    const [summary] = await sessions();
+    const events = (await (await api(`/${summary.session}`)).json()) as any[];
+    const recorded = events
+      .filter(({ type, data }) => type === 3 && data.source === 1)
+      .flatMap(({ data }) => data.positions.map(({ x, y }: any) => `${x},${y}`));
+    assert.deepEqual(recorded, path);
+
+    // The viewer opens a moment a second early.
+    const link = `#project=demo&session=${summary.session}&at=${at + 1_000}`;
+    await page.goto(`${example.replayUrl}/${link}`);
+    await page.fill("#token", example.adminToken);
+    await page.click("#login button");
+    await page.click(".rr-controller button");
+    const seen = new Set<string>();
+    while (!seen.has(path.at(-1)!)) {
+      const place = await page.evaluate(() => {
+        const { left, top } = document.querySelector<HTMLElement>(".replayer-mouse")!.style;
+        return left && `${parseFloat(left)},${parseFloat(top)}`;
+      });
+      if (place) seen.add(place);
+      if (process.env.SCREENSHOT && place === path[15])
+        await page.screenshot({ path: process.env.SCREENSHOT });
+      await page.waitForTimeout(20);
+    }
+    assert.ok(seen.size > 5, `it moves step by step: ${[...seen]}`);
+    for (const place of seen) assert.ok(path.includes(place), `the person was never at ${place}`);
+  });
+
   test("the day's report finds what went wrong and leads to its replay", async (t) => {
     const { example, page, sessions, stored } = await open(t);
     await page.click("#agree");

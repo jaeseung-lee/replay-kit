@@ -64,6 +64,40 @@ test("the page's words stay, and what people entered does not", () => {
   assert.equal(mask.hide("이재승님의 신청"), "＊＊＊님의 ＊＊", "a word that came later");
 });
 
+test("a name of one letter is hidden where it stands as a name", () => {
+  const mask = new WordMask(new Set(["통", "켄 ", "翼", "이", "い", "A", "7"]));
+  const cases = {
+    "통": "＊",
+    "통, 켄 외 2명": "＊, ＊ 외 2명",
+    "통을(를) 배정했습니다": "＊을(를) 배정했습니다",
+    "통님의 하루": "＊님의 하루",
+    "翼さんは休み": "＊さんは休み",
+    "担当は翼さんです": "担当は＊さんです",
+    "担当を翼に変更": "担当を＊に変更",
+    "翼を選択、担当は翼。": "＊を選択、担当は＊。",
+    // Not where it is a part of a word.
+    "통합 통화 보통 교통이 이번 A 7": "통합 통화 보통 교통이 이번 A 7",
+    "右翼手 翼竜の本 尾翼を": "右翼手 翼竜の本 尾翼を",
+    "はい、いいえ": "はい、いいえ",
+  };
+  for (const [text, hidden] of Object.entries(cases)) assert.equal(mask.hide(text), hidden);
+});
+
+test("the first letter of a name is hidden where it stands alone, as in a picture's place", () => {
+  const mask = new WordMask(new Set(["분미", "ບຸນມີ", "Anna", "10-20"]));
+  const cases = {
+    "분": "＊",
+    " 분 ": " ＊ ",
+    "ບ": "*",
+    "A": "*",
+    "30분": "30분",
+    "분 단위": "분 단위",
+    "1": "1",
+    "명": "명",
+  };
+  for (const [text, hidden] of Object.entries(cases)) assert.equal(mask.hide(text), hidden);
+});
+
 test("what stands in a field is hidden elsewhere, not what stood there on the way", () => {
   const mask = new WordMask();
   const field = {};
@@ -176,6 +210,78 @@ test("only attributes that shape the layout stay", () => {
     value: "***",
     placeholder: "**** 様",
   });
+});
+
+test("an attribute the page is styled by stays, with no more of its value than the CSS says", () => {
+  const styled: string[][] = [];
+  const sanitize = createSanitizer({
+    maskUrl,
+    words: new WordMask(),
+    keepAttributes: [],
+    isStyle: () => false,
+    onStyled: (names) => styled.push(names),
+  });
+  const css = String.raw`
+    .data-\[size\=sm\]\:h-6[data-size=sm], [data-size="lg" i] > a, [data-checked] { top: 0 }
+    [data-slot$="-title"], [data-edge^='in'], [aria-label], [title], [data-tag~="x"] { top: 0 }
+    [data-url="a\"b"] { top: 0 }`;
+  const clean = (attributes: object) =>
+    (sanitize({
+      ...at,
+      type: 3,
+      data: { source: 0, adds: [], removes: [], texts: [], attributes: [{ id: 1, attributes }] },
+    } as never) as any).data.attributes[0].attributes;
+  const attributes = {
+    "data-size": "sm",
+    "data-checked": "SECRET",
+    "data-slot": "SECRET-title",
+    "data-edge": "SECRET-in",
+    "aria-label": "SECRET",
+    "data-tag": "SECRET x",
+    "data-url": "SECRET",
+    "data-other": "SECRET",
+    "data-closed": "",
+    title: "SECRET",
+  };
+  assert.deepEqual(clean({ ...attributes }), {}, "no style has named them yet");
+
+  // The elements come before the style in the page, and after it in the replay's rules.
+  const element = (id: number, tagName: string, attributes: object) => ({
+    id, type: 2, tagName, attributes, childNodes: [],
+  });
+  const snapshot = sanitize({
+    ...at,
+    type: 2,
+    data: {
+      node: {
+        id: 1,
+        type: 0,
+        childNodes: [element(2, "p", { ...attributes }), element(3, "link", { _cssText: css })],
+      },
+    },
+  } as never) as any;
+  const kept = {
+    "data-size": "sm",
+    "data-checked": "",
+    "data-slot": "-title",
+    "data-edge": "",
+    "aria-label": "",
+    "data-tag": "x",
+  };
+  assert.deepEqual(snapshot.data.node.childNodes[0].attributes, kept);
+  assert.deepEqual(styled, [], "a snapshot needs no second look");
+
+  assert.deepEqual(clean({ "data-checked": null, "data-size": "SECRET" }), {
+    "data-checked": null,
+    "data-size": "",
+  });
+  sanitize({
+    ...at,
+    type: 3,
+    data: { source: 8, id: 3, adds: [{ rule: "[data-size=sm],[data-other=on]{}" }] },
+  } as never);
+  assert.deepEqual(styled, [["data-other"]], "only what is new");
+  assert.deepEqual(clean({ "data-other": "on" }), { "data-other": "on" });
 });
 
 test("event kinds that are not on the list are dropped", () => {

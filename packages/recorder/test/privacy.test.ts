@@ -64,6 +64,36 @@ test("the page's words stay, and what people entered does not", () => {
   assert.equal(mask.hide("이재승님의 신청"), "＊＊＊님의 ＊＊", "a word that came later");
 });
 
+test("a name of one letter is hidden where it stands as a name", () => {
+  const mask = new WordMask(new Set(["통", "켄 ", "翼", "이", "A", "7"]));
+  const cases = {
+    "통": "＊",
+    "통, 켄 외 2명": "＊, ＊ 외 2명",
+    "통을(를) 배정했습니다": "＊을(를) 배정했습니다",
+    "통님의 하루": "＊님의 하루",
+    "翼さんは休み": "翼さんは休み",
+    "翼さん": "＊さん",
+    // Not where it is a part of a word.
+    "통합 통화 보통 교통이 이번 A 7": "통합 통화 보통 교통이 이번 A 7",
+  };
+  for (const [text, hidden] of Object.entries(cases)) assert.equal(mask.hide(text), hidden);
+});
+
+test("the first letter of a name is hidden where it stands alone, as in a picture's place", () => {
+  const mask = new WordMask(new Set(["분미", "ບຸນມີ", "Anna", "10-20"]));
+  const cases = {
+    "분": "＊",
+    " 분 ": " ＊ ",
+    "ບ": "*",
+    "A": "*",
+    "30분": "30분",
+    "분 단위": "분 단위",
+    "1": "1",
+    "명": "명",
+  };
+  for (const [text, hidden] of Object.entries(cases)) assert.equal(mask.hide(text), hidden);
+});
+
 test("what stands in a field is hidden elsewhere, not what stood there on the way", () => {
   const mask = new WordMask();
   const field = {};

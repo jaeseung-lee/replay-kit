@@ -1,6 +1,6 @@
 {
   "name": "@jaeseung-lee/replay-recorder",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Records a web app's sessions, with what people entered hidden, and sends them to a replay-kit server.",
   "repository": {
     "type": "git",

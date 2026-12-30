@@ -178,6 +178,78 @@ test("only attributes that shape the layout stay", () => {
   });
 });
 
+test("an attribute the page is styled by stays, with no more of its value than the CSS says", () => {
+  const styled: string[][] = [];
+  const sanitize = createSanitizer({
+    maskUrl,
+    words: new WordMask(),
+    keepAttributes: [],
+    isStyle: () => false,
+    onStyled: (names) => styled.push(names),
+  });
+  const css = String.raw`
+    .data-\[size\=sm\]\:h-6[data-size=sm], [data-size="lg" i] > a, [data-checked] { top: 0 }
+    [data-slot$="-title"], [data-edge^='in'], [aria-label], [title], [data-tag~="x"] { top: 0 }
+    [data-url="a\"b"] { top: 0 }`;
+  const clean = (attributes: object) =>
+    (sanitize({
+      ...at,
+      type: 3,
+      data: { source: 0, adds: [], removes: [], texts: [], attributes: [{ id: 1, attributes }] },
+    } as never) as any).data.attributes[0].attributes;
+  const attributes = {
+    "data-size": "sm",
+    "data-checked": "SECRET",
+    "data-slot": "SECRET-title",
+    "data-edge": "SECRET-in",
+    "aria-label": "SECRET",
+    "data-tag": "SECRET x",
+    "data-url": "SECRET",
+    "data-other": "SECRET",
+    "data-closed": "",
+    title: "SECRET",
+  };
+  assert.deepEqual(clean({ ...attributes }), {}, "no style has named them yet");
+
+  // The elements come before the style in the page, and after it in the replay's rules.
+  const element = (id: number, tagName: string, attributes: object) => ({
+    id, type: 2, tagName, attributes, childNodes: [],
+  });
+  const snapshot = sanitize({
+    ...at,
+    type: 2,
+    data: {
+      node: {
+        id: 1,
+        type: 0,
+        childNodes: [element(2, "p", { ...attributes }), element(3, "link", { _cssText: css })],
+      },
+    },
+  } as never) as any;
+  const kept = {
+    "data-size": "sm",
+    "data-checked": "",
+    "data-slot": "-title",
+    "data-edge": "",
+    "aria-label": "",
+    "data-tag": "x",
+  };
+  assert.deepEqual(snapshot.data.node.childNodes[0].attributes, kept);
+  assert.deepEqual(styled, [], "a snapshot needs no second look");
+
+  assert.deepEqual(clean({ "data-checked": null, "data-size": "SECRET" }), {
+    "data-checked": null,
+    "data-size": "",
+  });
+  sanitize({
+    ...at,
+    type: 3,
+    data: { source: 8, id: 3, adds: [{ rule: "[data-size=sm],[data-other=on]{}" }] },
+  } as never);
+  assert.deepEqual(styled, [["data-other"]], "only what is new");
+  assert.deepEqual(clean({ "data-other": "on" }), { "data-other": "on" });
+});
+
 test("event kinds that are not on the list are dropped", () => {
   const event = (type: number, data: object) => sanitize({ ...at, type, data } as never);
   assert.equal(event(6, { plugin: "x", payload: "SECRET" }), null);

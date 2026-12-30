@@ -43,12 +43,15 @@ export interface Replay {
   stop(): void;
 }
 
+// Not `picture`: it has no size of its own, only the `img` in it has.
 const BLOCKED =
-  "img, picture, video, audio, canvas, iframe, object, embed, " +
-  "input[type=file], [data-replay-block]";
+  "img, video, audio, canvas, iframe, object, embed, input[type=file], [data-replay-block]";
 
 // Nothing tells when the screen that follows a private one has been drawn.
 const AFTER_PRIVATE_SCREEN_MS = 1_000;
+
+// A picture that grows smoothly changes its size with every frame.
+const SIZES_TOGETHER_MS = 100;
 
 const BY_A_PERSON = new Set<IncrementalSource>([
   IncrementalSource.MouseMove,
@@ -108,11 +111,51 @@ function record(options: ReplayOptions): () => void {
     onGiveUp: end,
   });
 
+  /** Changes attributes in the replay that rrweb itself does not tell of. */
+  const change = (elements: Iterable<Element>, attributes: (element: Element) => object): void => {
+    if (!recording || !session.id || isOver(session, Date.now())) return;
+    const changes = [...elements]
+      .map((element) => ({ id: rrweb?.mirror.getId(element) ?? -1, attributes: attributes(element) }))
+      .filter(({ id }) => id > 0);
+    if (!changes.length) return;
+    const event = sanitize({
+      type: EventType.IncrementalSnapshot,
+      data: {
+        source: IncrementalSource.Mutation,
+        adds: [],
+        removes: [],
+        texts: [],
+        attributes: changes as never,
+      },
+      timestamp: Date.now(),
+    });
+    if (event) transport.push(event);
+  };
+
+  const boxes = watchBoxes((sizes) =>
+    change(sizes.keys(), (element) => {
+      const [width, height] = sizes.get(element)!;
+      return { style: { width, height } };
+    }),
+  );
+
   const sanitize = createSanitizer({
     maskUrl: mask,
     words,
     keepAttributes: options.keepAttributes ?? [],
     isStyle: (id) => rrweb?.mirror.getNode(id)?.nodeName.toUpperCase() === "STYLE",
+    boxStyle: (id) => {
+      const element = rrweb?.mirror.getNode(id);
+      return element instanceof HTMLElement ? boxes.watch(element) : null;
+    },
+    onStyled: (names) =>
+      // After the event with the style itself.
+      queueMicrotask(() => {
+        for (const name of names)
+          change(document.querySelectorAll(`[${name}]`), (element) => ({
+            [name]: element.getAttribute(name),
+          }));
+      }),
   });
 
   const snapshotAgain = (): void => {
@@ -184,6 +227,7 @@ function record(options: ReplayOptions): () => void {
   const pause = (): void => {
     clearTimeout(resumeTimer);
     recording = false;
+    boxes.forget();
     stopRrweb?.();
     stopRrweb = undefined;
   };
@@ -255,4 +299,71 @@ function record(options: ReplayOptions): () => void {
       .catch(end);
   }
   return end;
+}
+
+type Size = [width: string, height: string];
+
+/**
+ * Pictures are recorded as empty boxes and what is written in a field as three
+ * stars, so neither has the size its content gives it. rrweb measures a picture
+ * once, when it first sees it: often before it has loaded. This tells every size.
+ */
+function watchBoxes(onSizes: (sizes: Map<Element, Size>) => void) {
+  const known = new WeakMap<Element, string>();
+  const changed = new Set<HTMLElement>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const tell = (): void => {
+    timer = undefined;
+    const sizes = new Map<Element, Size>();
+    for (const element of changed) {
+      if (!element.isConnected) {
+        observer?.unobserve(element);
+        continue;
+      }
+      const size = sizeOf(element);
+      if (known.get(element) === size.join()) continue;
+      known.set(element, size.join());
+      sizes.set(element, size);
+    }
+    changed.clear();
+    if (sizes.size) onSizes(sizes);
+  };
+  const observer =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver((entries) => {
+          for (const { target } of entries) changed.add(target as HTMLElement);
+          timer ??= setTimeout(tell, SIZES_TOGETHER_MS);
+        });
+  return {
+    /** Gives the `style` that draws the box, or `null` when it needs none. */
+    watch(element: HTMLElement): string | null {
+      const isField = /^(?:INPUT|TEXTAREA)$/.test(element.tagName) && !element.matches(BLOCKED);
+      if (isField && getComputedStyle(element).getPropertyValue("field-sizing") !== "content")
+        return null;
+      const size = sizeOf(element);
+      known.set(element, size.join());
+      observer?.observe(element);
+      const own = element.getAttribute("style");
+      return `${own ? `${own};` : ""}box-sizing:border-box;width:${size[0]};height:${size[1]}`;
+    },
+    forget(): void {
+      clearTimeout(timer);
+      timer = undefined;
+      changed.clear();
+      observer?.disconnect();
+    },
+  };
+}
+
+/** With its padding and border. The layout's size, not what an animation makes of it. */
+function sizeOf(element: HTMLElement): Size {
+  const { width, height } = element.getBoundingClientRect();
+  const { offsetWidth, offsetHeight } = element;
+  const isDrawnAsLaidOut =
+    Math.abs(width - offsetWidth) < 1 && Math.abs(height - offsetHeight) < 1;
+  return isDrawnAsLaidOut
+    ? [`${width}px`, `${height}px`]
+    : [`${offsetWidth}px`, `${offsetHeight}px`];
 }

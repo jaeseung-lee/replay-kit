@@ -157,12 +157,26 @@ async function play(session, at) {
       height: Math.max(320, Math.min(Math.round(width * 0.62), innerHeight - 200)),
       autoPlay: false,
       skipInactive: true,
+      insertStyleRules: EMPTY_BOXES,
+      mouseTail: MOUSE_TAIL,
     },
   });
   drawMoments(events);
   drawFacts(session);
   if (at) player.goto(Math.max(0, at - events[0].timestamp - BEFORE_MS), false);
 }
+
+// Pictures and videos are recorded as empty boxes. A browser would draw a broken
+// picture and a video's buttons there, as if the page itself were broken.
+const EMPTY_BOXES = [
+  `img { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"); }`,
+  "img, video, audio, canvas, iframe, object, embed { background: #8883; }",
+  "video::-webkit-media-controls, audio::-webkit-media-controls { display: none !important; }",
+];
+
+// Long enough to see where the mouse came from. The player's own is gone in half
+// a second, and thin once a wide page is scaled down.
+const MOUSE_TAIL = { duration: 2500, lineWidth: 6, strokeStyle: "#e5484d" };
 
 // Early enough to see what led to it.
 const BEFORE_MS = 1000;

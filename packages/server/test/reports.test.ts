@@ -186,3 +186,14 @@ test("a deleted session and an old report leave nothing behind", async () => {
   assert.deepEqual(Object.values(known), [{ first: "2026-12-21", last: "2026-12-21" }]);
   assert.ok(Object.keys(known).every((id) => /^[0-9a-f]{12}$/.test(id)));
 });
+
+test("what a bot did is not in the report", async () => {
+  const { record, reports } = await setUp();
+  await record(MONDAY, [failed(500)]);
+  await record(MONDAY, [failed(403), crash("bot")], "Examplebot/1.0");
+  await reports.file("demo", MONDAY + DAY + 5 * HOUR);
+  const report = (await reports.get("demo", "2026-12-21", MONDAY + 2 * DAY))!;
+  assert.equal(report.sessions, 1);
+  assert.deepEqual(report.problems.map(({ what }) => what), [`GET ${APP}/api → 500`]);
+  assert.equal(report.screens[0]!.visits, 1);
+});

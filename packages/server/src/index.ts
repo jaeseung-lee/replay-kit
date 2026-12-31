@@ -8,6 +8,7 @@ import {
 } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { isBot } from "./bots.ts";
 import { BadRequest, isCurrent, PAGE_ID, readChunk, SESSION_ID } from "./chunk.ts";
 import { allowsOrigin, checkConfig, type Project, type ReplayConfig } from "./config.ts";
 import { REPORT_DATE, Reports } from "./reports.ts";
@@ -90,6 +91,9 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
       return reply(response, 403, "unknown project or origin");
     if (origin) response.setHeader("access-control-allow-origin", origin);
     response.setHeader("vary", "origin");
+    const userAgent = String(request.headers["user-agent"] ?? "").slice(0, 300);
+    // The recorder stops for the rest of the page when it is refused.
+    if (isBot(userAgent)) return reply(response, 403, "bots are not recorded");
 
     const [session = "", page = "", number = ""] = url.pathname.split("/").slice(3);
     const seq = /^\d{1,6}$/.test(number) ? Number(number) : Infinity;
@@ -118,7 +122,7 @@ export function createReplayServer(options: ReplayServerOptions): ReplayServer {
       ...chunk,
       page,
       seq,
-      userAgent: String(request.headers["user-agent"] ?? "").slice(0, 300),
+      userAgent,
     });
     reply(response, 204);
   }

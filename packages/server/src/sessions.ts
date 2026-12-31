@@ -1,4 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
+import { isBot } from "./bots.ts";
 import type { Project } from "./config.ts";
 import { type Chunk, dayOf, type ReplayEvent, weightOf } from "./chunk.ts";
 import type { ReplayStore, StoredObject } from "./store.ts";
@@ -53,7 +54,10 @@ export class Sessions {
     return body.length;
   }
 
-  /** Newest first. `near` leaves out sessions whose ID is not of about that day. */
+  /**
+   * Newest first, without the bots that were stored before their name was known
+   * as one. `near` leaves out sessions whose ID is not of about that day.
+   */
   async list(project: string, near?: number): Promise<SessionSummary[]> {
     const filed = await this.#store.list(`sessions/${project}/`);
     const bodies = await this.#getAll(
@@ -65,6 +69,7 @@ export class Sessions {
     );
     return bodies
       .map((body): SessionSummary => JSON.parse(body.toString("utf8")))
+      .filter(({ userAgent }) => !isBot(userAgent))
       .sort((a, b) => b.startedAt - a.startedAt);
   }
 

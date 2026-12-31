@@ -121,6 +121,7 @@ REPLAY_ADMIN_TOKEN="24자 이상의 비밀값" npx replay-server replay.config.j
 - `REPLAY_REPORT_TOKEN`을 정하면 그 값으로 보고서만 읽을 수 있다. 24자 이상이고 관리자 토큰과 달라야 한다.
 - 매일 새벽 5시에 전날의 [보고서](docs/nightly-analysis.md)를 만든다. 날짜는 설정의 `timeZone`(예: `"Asia/Tokyo"`)을 따르고, 없으면 UTC다.
 - 기본으로 이 컴퓨터에서만 접속된다. 공개할 때는 HTTPS를 처리하는 프록시 뒤에 둔다.
+- 스스로 봇이라고 밝힌 방문은 녹화하지 않는다. 화면 없는 Chrome(`HeadlessChrome`)도 봇이다. 자동 테스트로 녹화를 확인하려면 브라우저를 켤 때 `--user-agent`로 다른 이름을 준다.
 - 세션은 마지막 기록에서 35분이 지나면 목록에 나타난다(`completeAfterMinutes`).
 - 5분마다 세션을 정리한다(`upkeepEveryMinutes`). 요청이 없을 때 서버를 멈추는 곳에서는 `0`으로 두고 밖에서 `POST /v1/upkeep`을 부른다. [Cloud Run에 배포](docs/deploy-cloud-run.md)가 그렇게 한다.
 
@@ -154,7 +155,7 @@ gcloud storage buckets add-iam-policy-binding gs://버킷 --member=serviceAccoun
 | 요청 | 결과 |
 | --- | --- |
 | `GET /v1/projects` | 프로젝트 ID 목록 |
-| `GET /v1/projects/{id}/sessions` | 세션 요약, 최신순 |
+| `GET /v1/projects/{id}/sessions` | 세션 요약, 최신순. 봇은 뺀다 |
 | `GET /v1/projects/{id}/sessions/{session}` | rrweb 이벤트 전체 |
 | `DELETE /v1/projects/{id}/sessions/{session}` | 세션 삭제. 보고서에서도 그 세션의 순간을 뺀다 |
 | `GET /v1/projects/{id}/reports` | 만들어 둔 보고서의 날짜, 최신순 |

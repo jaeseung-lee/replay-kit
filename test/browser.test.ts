@@ -13,7 +13,10 @@ const PRIVATE = [...TYPED, "SECRET", "야마다", "하나코", "1234-5678"];
 
 let browser: Browser;
 before(async () => {
-  browser = await chromium.launch({ channel: "chrome" });
+  // By itself this Chrome says it is headless, and bots are not recorded. A name
+  // given to a page later would be missing from what the page sends as it closes.
+  const name = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  browser = await chromium.launch({ channel: "chrome", args: [`--user-agent=${name}`] });
 });
 after(() => browser?.close());
 
@@ -21,9 +24,9 @@ const unpack = (body: Buffer) =>
   (body[0] === 0x1f ? gunzipSync(body) : body).toString("utf8");
 
 /** An example app, a server and a browser profile that no other test shares. */
-async function open(t: TestContext) {
+async function open(t: TestContext, userAgent?: string) {
   const example = await startExample();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, userAgent });
   t.after(async () => {
     await context.close();
     await example.close();
@@ -72,6 +75,27 @@ async function leave(page: Page) {
 }
 
 describe("in Chrome", { concurrency: true }, () => {
+  test("stops at once for a bot, and leaves the page as it was", async (t) => {
+    const errors: Error[] = [];
+    const { page, sessions } = await open(t, "Examplebot/1.0");
+    page.on("pageerror", (error) => errors.push(error));
+    let sent = 0;
+    page.on("request", (request) => {
+      if (request.url().includes("/v1/chunks/")) sent += 1;
+    });
+    const answered = page.waitForResponse((response) => response.url().includes("/v1/chunks/"));
+    await page.click("#agree");
+    const refused = await answered;
+    assert.equal(refused.status(), 403);
+    await page.mouse.move(200, 200, { steps: 5 });
+    // Longer than the recorder keeps events before it sends them.
+    await page.waitForTimeout(6_000);
+    await leave(page);
+    assert.equal(sent, 1);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await sessions(), []);
+  });
+
   test("records what a person did, and nothing they entered", async (t) => {
     const { example, page, bodies, api, sessions, stored } = await open(t);
     await page.waitForTimeout(300);

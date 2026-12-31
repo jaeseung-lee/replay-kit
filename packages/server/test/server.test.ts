@@ -62,16 +62,17 @@ async function start(...projects: Project[]) {
       seq?: number | string;
       key?: string;
       origin?: string;
+      userAgent?: string;
       body?: BodyInit;
       events?: unknown[];
       extra?: object;
     } = {}) {
       const { session = sessionId(), page = PAGE, seq = 0 } = options;
       const { key = "demo-public-key-0001", origin = ORIGIN } = options;
-      const { events = [event(4)], extra } = options;
+      const { events = [event(4)], extra, userAgent = "node" } = options;
       return fetch(`${url}/v1/chunks/${session}/${page}/${seq}?key=${key}`, {
         method: "POST",
-        headers: { origin },
+        headers: { origin, "user-agent": userAgent },
         body: options.body ?? JSON.stringify({ v: 1, events, ...extra }),
       });
     },
@@ -166,6 +167,30 @@ test("only a known project's own site can send", async () => {
   assert.equal((await send({ origin: "https://evil.example" })).status, 403);
   const accepted = await send();
   assert.equal(accepted.headers.get("access-control-allow-origin"), ORIGIN);
+});
+
+test("a bot is turned away, and one stored earlier is not listed", async () => {
+  const { dir, send, settle, read } = await start();
+  const userAgent = "Mozilla/5.0 (compatible; Examplebot/1.0; +https://example.com/bot)";
+  const refused = await send({ userAgent });
+  assert.equal(refused.status, 403);
+  // Without it the recorder would take this for a lost connection and try again.
+  assert.equal(refused.headers.get("access-control-allow-origin"), ORIGIN);
+  assert.deepEqual(await readdir(dir), []);
+
+  const person = sessionId(Date.now(), "c");
+  const bot = sessionId(Date.now(), "d");
+  await send({ session: person });
+  await new Sessions(new FileStore(dir)).addChunk("demo", bot, {
+    release: "", tags: {}, events: [event(4)], page: PAGE, seq: 0, userAgent,
+  });
+  await settle();
+  const listed = await (await read("/demo/sessions")).json();
+  assert.deepEqual(listed.map((item: { session: string }) => item.session), [person]);
+  // It can still be looked at and deleted.
+  assert.equal((await read(`/demo/sessions/${bot}`)).status, 200);
+  assert.equal((await read(`/demo/sessions/${bot}`, "DELETE")).status, 204);
+  assert.equal((await read(`/demo/sessions/${bot}`)).status, 404);
 });
 
 test("addresses and bodies that are not a recorder's are refused", async () => {
